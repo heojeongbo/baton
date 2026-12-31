@@ -92,6 +92,31 @@ function Item({ item, children }: { item: Activity; children?: Activity[] }) {
           {children.length} 실행 중
         </div>
       )}
+      {item.mode && (
+        <div
+          className="usage"
+          style={
+            item.permission === "yolo"
+              ? { color: "var(--bad)", overflowWrap: "anywhere" }
+              : undefined
+          }
+        >
+          권한 · {item.permission === "yolo" ? "YOLO · " : ""}
+          {item.mode}
+        </div>
+      )}
+      {item.tests && item.tests !== "not_applicable" && (
+        <div className={"usage testOutcome " + item.tests}>
+          에이전트 보고 ·{" "}
+          {
+            {
+              passed: "테스트 통과",
+              failed: "테스트 실패",
+              not_run: "테스트 미실행",
+            }[item.tests]
+          }
+        </div>
+      )}
       {item.usage && (
         <div className="usage">
           입력 {item.usage.input_tokens.toLocaleString()} · 출력{" "}
@@ -540,7 +565,7 @@ export function Inspector({
   usageOpen: () => void;
   prepare: Prepare;
 }) {
-  const { names: providerText } = useCatalog();
+  const { names: providerText, info } = useCatalog();
   const [handoff, setHandoff] = useState(false);
   const items = thread?.activities || [];
   const usage = items.filter((a) => a.usage);
@@ -697,11 +722,17 @@ export function Inspector({
                     <i />
                     {s.name}{" "}
                     <small>
-                      {s.approval
-                        ? "승인 필요"
-                        : s.access === "write"
-                          ? "쓰기 허용"
-                          : "읽기 전용"}
+                      {s.permission === "yolo"
+                        ? "YOLO · 승인 필요"
+                        : (info[config.agents[s.agent].provider]?.modes?.[
+                            s.access === "write"
+                              ? s.permission || "write"
+                              : "read"
+                          ] ||
+                            (s.access === "write"
+                              ? "쓰기 허용"
+                              : "읽기 전용")) +
+                          (s.approval ? " · 승인 필요" : "")}
                     </small>
                   </div>
                   <small>
@@ -710,7 +741,10 @@ export function Inspector({
                     {config.agents[s.agent].effort || "기본"}
                   </small>
                   {s.assistants?.map((m) => (
-                    <small key={m}>↳ {m}</small>
+                    <small key={m}>
+                      ↳ {m} · {providerText[config.agents[m].provider]} · 읽기
+                      전용
+                    </small>
                   ))}
                 </div>
               ))

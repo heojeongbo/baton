@@ -1,0 +1,184 @@
+.settings .agentForm {
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.35fr)
+    minmax(0, 0.87fr) minmax(75px, 0.56fr);
+  gap: 10px;
+}
+.attachmentToggle {
+  position: relative;
+  border-radius: 10px;
+  color: var(--dim);
+  font-size: 0.96rem;
+  gap: 5px;
+  padding-inline: 4px;
+}
+.attachmentToggle[aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+.attachmentToggle span {
+  height: 5px;
+  width: 5px;
+  flex-shrink: 0;
+  background: var(--blue);
+  border-radius: 50%;
+}
+.roleAttachments {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 12px;
+  background: var(--sub);
+  border-radius: 15px;
+  padding: 12px 16px 16px;
+}
+.roleUsage,
+.attachmentTag,
+.attachmentList form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.roleUsage {
+  justify-content: space-between;
+}
+.roleUsage strong,
+.attachmentTag span,
+.roleChoices button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.roleUsage button,
+.attachmentList form button {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 0.93rem;
+  gap: 5px;
+  padding: 7px 10px;
+}
+.roleAttachments button:not(:disabled):hover {
+  background: var(--hover);
+}
+.roleAttachments > small {
+  line-height: 1.5;
+}
+.roleAttachments [role="alert"] {
+  color: var(--bad);
+}
+.roleFiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.attachmentList,
+.roleAttachments label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.attachmentList form input {
+  flex: 1;
+  min-width: 0;
+}
+.attachmentTag {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 8px;
+  justify-content: space-between;
+  padding: 2px 4px 2px 9px;
+  font-size: 0.93rem;
+}
+.attachmentTag button {
+  flex-shrink: 0;
+}
+.roleChoices {
+  display: grid;
+  overflow: auto;
+  max-height: 130px;
+  padding: 2px;
+  min-width: 0;
+}
+.roleChoices button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 6px;
+  font-size: 0.93rem;
+}
+.roleAttachments textarea {
+  resize: vertical;
+  line-height: var(--code-line, 1.5);
+  font-family: var(--mono);
+  font-size: var(--code-size, 12px);
+  width: 100%;
+}
+.rolePicker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rolePicker button {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 8px 12px;
+  gap: 6px;
+}
+.rolePicker button:first-child {
+  background: var(--ink);
+  color: var(--bg);
+}
+.rolePicker button:first-child:not(:disabled):hover {
+  color: var(--ink);
+}
+.rolePicker small {
+  margin-left: auto;
+}
+.roleFolders {
+  display: grid;
+  gap: 5px;
+  overflow: auto;
+  max-height: 118px;
+}
+.roleFolders .attachmentTag > button:first-child {
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  font-size: 0.93rem;
+  justify-content: flex-start;
+  padding: 6px 0;
+  text-align: left;
+}
+.roleFolders span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.roleFolders svg {
+  flex-shrink: 0;
+}
+.mountBrowser {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 5px 9px;
+}
+.mountBrowser header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mountBrowser small {
+  overflow-wrap: anywhere;
+}
+.mountBrowser .roleChoices {
+  max-height: 158px;
+}
+.mountBrowser .roleChoices svg {
+  flex-shrink: 0;
+}
+.mountBrowser .roleChoices svg + svg {
+  margin-left: auto;
+}

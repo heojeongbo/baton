@@ -8,7 +8,88 @@ import type {
   Message,
 } from "./types";
 
+export type Entry = { name: string; directory: boolean };
+export type TerminalKind = string;
+export type PluginAction =
+  "install" | "remove" | "update" | "enable" | "disable";
+export type Plugin = {
+  id: string;
+  version?: string;
+  description?: string;
+  installed: boolean;
+  enabled: boolean;
+  actions: PluginAction[] | null;
+};
+export type PluginPage = {
+  items: Plugin[];
+  total: number;
+  installed: number;
+  connector?: "baton" | "system";
+  package?: string;
+};
+export type TerminalInfo = {
+  id: string;
+  project: string;
+  kind: TerminalKind;
+  exited: boolean;
+};
+export type RoleSources = { folders: string[]; files: Record<string, string> };
+export type RoleSelection = {
+  sources: RoleSources;
+  context: string[];
+  skills: string[];
+};
 type Backend = {
+  PluginPage(
+    provider: string,
+    full: boolean,
+    query: string,
+    offset: number,
+    refresh: boolean,
+  ): Promise<PluginPage>;
+  ChangePlugin(
+    provider: string,
+    id: string,
+    action: PluginAction,
+  ): Promise<boolean>;
+  RoleFolderEntries(
+    path: string,
+    rel: string,
+  ): Promise<{ items: Entry[]; partial: boolean }>;
+  AttachRoleFile(
+    project: string,
+    path: string,
+    rel: string,
+  ): Promise<RoleSelection>;
+  RoleSources(): Promise<RoleSources>;
+  ChooseRoleFolder(): Promise<RoleSources>;
+  UnlinkRoleFolder(folder: string): Promise<RoleSources>;
+  ChooseRoleFiles(id: string, folder: string): Promise<RoleSelection>;
+  RoleFiles(id: string): Promise<{ context: string[]; skills: string[] }>;
+  DocumentEntries(
+    project: string,
+    directory: string,
+  ): Promise<{ items: Entry[]; partial: boolean }>;
+  ReadDocument(project: string, path: string): Promise<string>;
+  OpenTerminal(
+    project: string,
+    kind: TerminalKind,
+    cols: number,
+    rows: number,
+  ): Promise<TerminalInfo>;
+  Terminals(): Promise<TerminalInfo[]>;
+  ReadTerminal(
+    id: string,
+    offset: number,
+  ): Promise<{
+    data: string;
+    offset: number;
+    truncated: boolean;
+    exited: boolean;
+  }>;
+  WriteTerminal(id: string, data: string): Promise<void>;
+  ResizeTerminal(id: string, cols: number, rows: number): Promise<void>;
+  CloseTerminal(id: string): Promise<void>;
   ProviderStatus(id: string): Promise<ProviderStatus>;
   Snapshot(selected: string): Promise<string>;
   Previous(id: string, before: number): Promise<Message[]>;

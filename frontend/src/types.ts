@@ -1,5 +1,9 @@
 export type Provider = string;
 export type ProviderInfo = {
+  interactive?: boolean;
+  plugins?: boolean;
+  chrome?: "extension" | "devtools";
+  modes?: { read: string; write: string; auto?: string; yolo?: string };
   name: string;
   levels: string[];
   statusLine?: boolean;
@@ -24,6 +28,8 @@ export type Agent = {
   model?: string;
   effort?: string;
   instructions?: string;
+  context?: string[];
+  skills?: string[];
 };
 export type Step = {
   id: string;
@@ -32,6 +38,7 @@ export type Step = {
   assistants?: string[];
   prompt: string;
   access?: "read" | "write";
+  permission?: "" | "auto" | "yolo";
   approval?: boolean;
   checks?: { git_diff_check?: boolean; files_exist?: string[] };
   timeout_seconds?: number;
@@ -79,6 +86,9 @@ export type Status =
   | "waiting"
   | "stopping";
 export type Activity = {
+  mode?: string;
+  permission?: Step["permission"];
+  tests?: "passed" | "failed" | "not_run" | "not_applicable";
   usage?: { input_tokens: number; output_tokens: number; model?: string };
   id: string;
   step: string;

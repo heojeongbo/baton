@@ -1,0 +1,132 @@
+.sidebar .projectHeading {
+  justify-content: flex-end;
+  padding-inline: 8px 2px;
+}
+.projectHeading > span {
+  margin-right: auto;
+}
+.projectHeading button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--selected);
+}
+.projectFilter,
+.projectSlot {
+  position: relative;
+}
+.projectFilter {
+  margin-bottom: 6px;
+}
+.projectFilter input {
+  width: 100%;
+  padding: 6px 30px 6px 10px;
+}
+.projectFilter button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.folderHead,
+.folderToggle,
+.folderMember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.folderHead {
+  padding: 4px 3px 3px 0;
+}
+.folderToggle {
+  padding: 5px;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  color: var(--dim);
+  font-weight: 550;
+  font-size: 0.94em;
+}
+.folderToggle span,
+.folderMember > span,
+.folderMember > small,
+.folderMember small[title] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projectSlot .projectRow {
+  padding-right: 27px;
+}
+.projectSlot .projectRow .reveal {
+  width: 0;
+  overflow: hidden;
+}
+.projectSlot:is(:hover, :focus-within) .projectRow .reveal {
+  width: 23px;
+  opacity: 1;
+}
+.projectSlot .starProject {
+  position: absolute;
+  right: 1px;
+  top: 6px;
+  opacity: 0;
+}
+.projectSlot:is(:hover, :focus-within) .starProject,
+.projectSlot .starProject[aria-pressed="true"] {
+  opacity: 1;
+}
+.projectSlot .starProject[aria-pressed="true"] {
+  color: var(--warn);
+}
+.projectNoMatch,
+.emptyFolder {
+  display: block;
+  padding: 8px 10px;
+}
+.projectGroup ~ .projectNoMatch {
+  display: none;
+}
+.movingProject .projectGroup:hover {
+  outline: 1px dashed var(--blue);
+  outline-offset: -1px;
+  border-radius: 10px;
+}
+.folderForm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.folderForm .buttons {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.folderForm .modalBody > small,
+.folderForm input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-block: 6px 12px;
+}
+.folderMember {
+  cursor: pointer;
+  gap: 10px;
+  padding: 8px 5px;
+  border-radius: 10px;
+}
+.folderMember:hover {
+  background: var(--hover);
+}
+.folderMember > span {
+  flex: 1;
+}
+.folderMember > small {
+  max-width: 35%;
+}
+.folderMember small[title] {
+  display: block;
+}
+.folderMember input {
+  accent-color: var(--ink);
+}
+.folderForm p {
+  overflow-wrap: anywhere;
+}

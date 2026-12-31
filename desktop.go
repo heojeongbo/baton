@@ -86,6 +86,38 @@ func (a *App) menu() menuView {
 	if paused > 0 {
 		view.Title += fmt.Sprintf(" Ⅱ%d", paused)
 	}
+	var interactive, interactiveAgents int
+	for _, tab := range a.terminals {
+		if !tab.ready {
+			continue
+		}
+		tab.mu.Lock()
+		info := tab.info
+		tab.mu.Unlock()
+		if info.Exited {
+			continue
+		}
+		interactive++
+		stage := "셸"
+		if info.Kind != "shell" {
+			kind, chrome := strings.CutSuffix(info.Kind, "-chrome")
+			stage = providers[kind].name
+			if chrome {
+				stage += " · Chrome"
+			}
+			interactiveAgents++
+		}
+		for _, p := range a.state.Projects {
+			if p.ID == info.Project {
+				view.Tasks = append(view.Tasks, menuTask{Project: p.ID, Thread: "terminal/" + info.ID, Label: clip(p.Name, 28), Stage: stage, Status: "terminal"})
+				break
+			}
+		}
+	}
+	if interactive > 0 {
+		view.Title += fmt.Sprintf("  ›_%d", interactive)
+		view.Summary += fmt.Sprintf("  ·  터미널 %d (에이전트 %d)", interactive, interactiveAgents)
+	}
 	view.Title = strings.TrimSpace(view.Title)
 	return view
 }

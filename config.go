@@ -20,12 +20,15 @@ import (
 var defaults string
 
 type Agent struct {
-	Provider     string `yaml:"provider" json:"provider"`
-	Model        string `yaml:"model" json:"model"`
-	Effort       string `yaml:"effort" json:"effort"`
-	Instructions string `yaml:"instructions" json:"instructions"`
+	Provider     string   `yaml:"provider" json:"provider"`
+	Model        string   `yaml:"model" json:"model"`
+	Effort       string   `yaml:"effort" json:"effort"`
+	Instructions string   `yaml:"instructions" json:"instructions"`
+	Context      []string `yaml:"context,omitempty" json:"context,omitempty"`
+	Skills       []string `yaml:"skills,omitempty" json:"skills,omitempty"`
 }
 type Step struct {
+	Permission string   `yaml:"permission,omitempty" json:"permission,omitempty"`
 	Checks     Checks   `yaml:"checks,omitempty" json:"checks,omitempty"`
 	ID         string   `yaml:"id" json:"id"`
 	Name       string   `yaml:"name" json:"name"`
@@ -120,6 +123,9 @@ func (c Config) validate() error {
 		if a.Effort != "" && !slices.Contains(adapter.levels, a.Effort) {
 			return fmt.Errorf("agents.%s.effort 허용값: %s", key, strings.Join(adapter.levels, ", "))
 		}
+		if err := a.validateAttachments(); err != nil {
+			return fmt.Errorf("agents.%s: %w", key, err)
+		}
 	}
 	if len(c.Workflows) < 1 || len(c.Workflows) > 32 {
 		return errors.New("workflows는 1~32개여야 합니다")
@@ -144,6 +150,9 @@ func (c Config) validate() error {
 			seen[s.ID] = true
 			if s.Access != "" && s.Access != "read" && s.Access != "write" || s.Timeout < 0 || s.Timeout > 14400 || len(s.Assistants) > 4 {
 				return fmt.Errorf("%s의 access, timeout_seconds 또는 서브에이전트 수를 확인하세요", s.ID)
+			}
+			if s.Permission != "" && (s.Access != "write" || (s.Permission != "auto" && s.Permission != "yolo") || providers[c.Agents[s.Agent].Provider].mode(true, s.Permission) == "") {
+				return fmt.Errorf("%s의 permission은 쓰기 단계에서 지원하는 모드만 선택하세요", s.ID)
 			}
 			used := map[string]bool{}
 			for _, key := range append([]string{s.Agent}, s.Assistants...) {

@@ -16,16 +16,20 @@ Run these from a trusted project. Place flags before the request. Quote values t
 
 ```sh
 baton --dry-run "Fix session expiry"
+baton plan --dry-run "Check role files for the plan"
 baton plan "Describe expiration boundaries and security tests"
 baton review "Look for missing edge cases in the current changes"
 baton ask "How does authentication work?"
 baton "Add a regression test for session expiry"
 baton --dir "$HOME/Developer/example" --workflow plan "Review the scope"
+baton jobs
 baton usage
 baton models
 ```
 
-`--dry-run` checks the configuration and referenced files and prints the assignments. It does not run inference, validate logins or execute project tests. `usage` and `models` may query the signed-in CLI for metadata. Neither starts a paid model turn. An unavailable limit is reported as such.
+`--dry-run` checks the configuration and referenced files. It lists the role, provider, model, effort, access, requested CLI mode, approval gates and guidance counts for each step, including assistants and any conditional repair. A default label leaves that choice to the provider CLI. It does not run inference, validate logins or execute project tests. `usage` and `models` may query the signed-in CLI for metadata. Neither starts a paid model turn. An unavailable limit is reported as such.
+
+Desktop and CLI workflows use the same [role guidance](workspaces.md#attach-guidance-to-a-role). For portable workflows, use project-relative Markdown files and skill names. File picker references depend on the local path registry on the Mac that created them. Use `--dry-run` with the workflow you intend to run so its attachments, assistants and repair role are checked.
 
 A successful single request exits with status 0. A blocked, failed or stopped request exits with status 1. The process list or shell history may retain command arguments. Keep secrets out of requests.
 
@@ -39,13 +43,24 @@ Start with `baton`. Enter commands one line at a time.
 | `/plan request`, `/review scope` | Use the matching workflow ID. |
 | `/ask question` | Ask a read-only question. |
 | `/workflow ID` | Select the default mode for subsequent requests. |
+| `/jobs` | List live CLI runs across projects, including a run awaiting approval. |
 | `/usage`, `/models` | Inspect limits or model suggestions without submitting a prompt. |
 | `/pause` | Pause before the next step. |
 | `/resume instructions` | Approve a paused step, optionally adding instructions. |
 | `/stop` | Cancel the run and preserve edits already made. |
 | `/help`, `/exit` | Show help or leave an idle session. |
 
-A question submitted during a run is answered after the current step. If work remains, the run waits for approval. When approval is required and stdin is closed, Baton stops instead of authorizing the step.
+Blank lines are ignored. Unknown slash commands produce an error locally. Stop an active run with `/stop` before using `/exit`. A question submitted during a run is answered after the current step. If work remains, the run waits for approval. When approval is required and stdin is closed, Baton stops instead of authorizing the step.
+
+See [step permissions](providers.md#step-permissions) for CLI-specific behavior. A YOLO step always waits for explicit approval in Baton. The desktop `/plugins` command opens a local management window. In an independent terminal use `codex plugin list --json` or `claude plugin list --json` for the corresponding inventory.
+
+## Follow concurrent work
+
+Run `baton jobs` in another terminal or type `/jobs` in chat. Each line includes the project folder name, process ID, workflow, status, current steps and roles, provider, elapsed time and last update. Use the process ID to distinguish projects with the same name. Return to the original session to approve or stop a job. Desktop conversations have their own progress panel.
+
+During a run, the CLI prints a status line every 15 seconds. The update time records activity in Baton. It can stay unchanged while a provider is thinking. Each live CLI run locks a private file under `~/.config/baton/live/`. It holds display metadata and omits full project paths, prompts and reports. Baton removes the file on normal exit and ignores unlocked files left by interrupted processes.
+
+`Completed` describes the workflow. The final line also shows the most recent applicable test result reported by a main step. Look for `not run` when the agent could not execute optional tests, and check individual step reports for earlier results. Missing reports stay unknown. For independent verification, run your project's tests on the final files.
 
 ## tmux
 

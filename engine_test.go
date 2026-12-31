@@ -254,3 +254,52 @@ func TestQuestionAtFinalGateAndHistory(t *testing.T) {
 		t.Fatal("history lost the prior reviewer identity")
 	}
 }
+
+func TestWorkerContextTracksRepairAndOwnership(t *testing.T) {
+	t.Parallel()
+	a, id := testApp(t, func(_ context.Context, r request, _ func(string)) (report, error) {
+		var packet struct {
+			Stage    string
+			Role     string
+			Workflow struct {
+				ID, Worker, Owner string
+				Stages            []string
+				Repairs           int `json:"repairs_started"`
+			}
+			Previous *stepReceipt `json:"previous_step"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(r.Prompt, rules)), &packet); err != nil {
+			return report{}, err
+		}
+		flow := packet.Workflow
+		if flow.ID != "build" || !slices.Equal(flow.Stages, []string{"plan", "implement", "review", "verify"}) {
+			t.Error("missing workflow context")
+		}
+		if packet.Stage == "plan" && packet.Previous != nil {
+			t.Error("unexpected prior verdict")
+		}
+		if packet.Role == "security" && (flow.Owner != "reviewer" || flow.Worker != "assistant" || r.Write) {
+			t.Error("incorrect assistant context")
+		}
+		if packet.Role == "reviewer" {
+			if flow.Worker != "owner" {
+				t.Error("missing owner")
+			}
+			if flow.Repairs == 0 {
+				return report{"fix", "Handle empty input"}, nil
+			}
+			if packet.Previous == nil || packet.Previous.ID != "fix" || packet.Previous.Verdict != "ok" {
+				t.Error("missing repair result")
+			}
+		}
+		if packet.Stage == "fix" && (flow.Repairs != 1 || packet.Previous == nil || packet.Previous.ID != "review" || packet.Previous.Verdict != "fix") {
+			t.Error("missing failing step")
+		}
+		return report{"ok", "verified"}, nil
+	})
+	thread, err := a.Start(id, "", "build", "check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitThread(t, a, thread, "completed")
+}

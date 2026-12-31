@@ -14,8 +14,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const help = `Baton · Local coding workflows
@@ -25,21 +27,24 @@ const help = `Baton · Local coding workflows
   baton plan "request"           Plan without editing
   baton review "scope"           Review changes
   baton ask "question"           Ask a read-only question
+  baton jobs                     List live CLI runs, owners and elapsed time
   baton usage                    Check reported limits and reset times
   baton models                   List known models and effort options
   baton config                   Show the active YAML path
   baton init                     Create personal settings for this folder
   baton statusline               Read Claude Code status line JSON from stdin
 
-Place options before the request.
+Place options before the request, either before or after run, plan, review or ask.
+Use -- before a request that starts with a dash.
   --workflow ID   Select a workflow
   --dir PATH      Set the working folder
   --config FILE   Override the YAML for this session
   --tmux          Open a tmux session or window
-  --dry-run       Preview assignments without calling a model
+  --dry-run       Preview roles, CLI permissions and approval gates without inference
 
-In chat, use /run, /plan, /review, /ask, /workflow ID, /usage, /models, /help or /exit.
-Questions wait for the current step. Use /pause, /resume [instructions] or /stop.
+In chat, use /run, /plan, /review, /ask, /workflow ID, /jobs, /usage, /models, /help or /exit.
+Use /run or /ask before a message that starts with a slash.
+During a run, questions wait for the current step. Use /pause, /resume [instructions] or /stop.
 `
 
 func main() {
@@ -88,13 +93,25 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	flow := opts.String("workflow", "", "workflow")
 	dry := opts.Bool("dry-run", false, "preview")
 	tmux := opts.Bool("tmux", false, "tmux")
-	if err := opts.Parse(args); err != nil {
+	// flag stops at the first positional argument. Parse request options again
+	// after the verb so "plan --dry-run" can never turn into a live request.
+	err := opts.Parse(args)
+	command := opts.Arg(0)
+	requestCommand := false
+	if err == nil {
+		switch command {
+		case "run", "plan", "review", "ask":
+			requestCommand = true
+			err = opts.Parse(opts.Args()[1:])
+		}
+	}
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if opts.Arg(0) == "help" {
+	if command == "help" {
 		fmt.Fprint(out, help)
 		return nil
 	}
@@ -130,6 +147,12 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			arguments = append(arguments, "--dry-run")
 		}
 		arguments = append(arguments, "--")
+		if requestCommand {
+			arguments = append(arguments, command)
+			if strings.HasPrefix(opts.Arg(0), "-") {
+				arguments = append(arguments, "--")
+			}
+		}
 		arguments = append(arguments, opts.Args()...)
 		cmd := exec.CommandContext(ctx, "tmux", arguments...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = input, out, out
@@ -143,9 +166,11 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		return err
 	}
 	base := filepath.Join(home, ".config", "baton")
-	switch opts.Arg(0) {
+	switch command {
+	case "jobs":
+		return listCLIJobs(base, out)
 	case "usage", "models":
-		printProviders(ctx, base, opts.Arg(0) == "models", out)
+		printProviders(ctx, base, command == "models", out)
 		return nil
 	case "statusline":
 		return importStatusLine(base, input, out)
@@ -154,7 +179,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	if err != nil {
 		return err
 	}
-	if opts.Arg(0) == "config" {
+	if command == "config" {
 		fmt.Fprintln(out, cfg.Path)
 		return nil
 	}
@@ -162,7 +187,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		_, err = parseConfig(cfg.Raw)
 		return err
 	}
-	if opts.Arg(0) == "init" {
+	if command == "init" {
 		if *config != "" {
 			return errors.New("Use init without --config")
 		}
@@ -184,17 +209,11 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		*flow = cfg.Config.Workflows[0].ID
 	}
 	args = opts.Args()
-	if len(args) > 0 {
-		switch args[0] {
-		case "run":
-			args = args[1:]
-		case "plan", "review", "ask":
-			*flow = args[0]
-			if *flow == "ask" {
-				*flow = "chat"
-			}
-			args = args[1:]
-		}
+	switch command {
+	case "plan", "review":
+		*flow = command
+	case "ask":
+		*flow = "chat"
 	}
 	w, err := cfg.Config.workflow(*flow)
 	if err != nil {
@@ -209,14 +228,31 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		if _, err := cfg.Config.reference(dir); err != nil {
 			return err
 		}
+		if _, err := cfg.Config.roleAttachments(dir, w, base); err != nil {
+			return err
+		}
 		show := func(step Step) {
-			a := cfg.Config.Agents[step.Agent]
-			fmt.Fprintln(out, step.Name, "·", a.Provider, a.Model, a.Effort, "· subagents", step.Assistants, "· approval", step.Approval)
+			for i, key := range append([]string{step.Agent}, step.Assistants...) {
+				a := cfg.Config.Agents[key]
+				label := workerLabel(key, a.Provider, a.Model, a.Effort)
+				access := "read"
+				if i == 0 && step.Access == "write" {
+					access = "write"
+				}
+				label += fmt.Sprintf(" · %s · %d files · %d skills", access, len(a.Context), len(a.Skills))
+				label += " · mode " + providers[a.Provider].mode(access == "write", step.Permission)
+				if i == 0 {
+					fmt.Fprintln(out, terminalText(step.Name), "·", label, "· approval", step.Approval || step.Permission == "yolo")
+				} else {
+					fmt.Fprintln(out, "  ↳", label)
+				}
+			}
 		}
 		for _, s := range w.Steps {
 			show(s)
 		}
 		if w.Repair != nil {
+			fmt.Fprintf(out, "On fix only · max %d · restart at %s or earlier failed gate\n", w.Repair.Max, w.Repair.Restart)
 			show(w.Repair.Step)
 		}
 		return nil
@@ -285,8 +321,16 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			switch action {
 			case "/exit":
 				return nil
+			case "/pause", "/resume", "/stop":
+				fmt.Fprintln(out, "No active run. Type /help for commands.")
+				continue
 			case "/help", "help", "?":
 				fmt.Fprint(out, help)
+				continue
+			case "/jobs":
+				if err := listCLIJobs(base, out); err != nil {
+					fmt.Fprintln(out, err)
+				}
 				continue
 			case "/usage", "/models":
 				printProviders(ctx, base, action == "/models", out)
@@ -308,10 +352,15 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			case "/plan", "/review":
 				mode = action[1:]
 				cmd = rest
+				if action == "/review" && cmd == "" {
+					cmd = "Review the current changes."
+				}
+			default:
+				if strings.HasPrefix(action, "/") {
+					fmt.Fprintln(out, "Unknown command. Type /help for commands or /run before a literal request.")
+					continue
+				}
 			}
-		}
-		if mode == "review" && cmd == "" {
-			cmd = "Review the current changes."
 		}
 		if cmd == "" {
 			if once {
@@ -324,7 +373,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			id = next
 			err = monitor(ctx, app, id, &lines, changes, out)
 		}
-		if once {
+		if once || lines == nil {
 			return err
 		}
 		if err != nil {
@@ -336,6 +385,23 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 func monitor(ctx context.Context, a *App, id string, lines *chan string, changed <-chan struct{}, out io.Writer) error {
 	seen := map[string]bool{}
 	last := ""
+	info := cliJob{PID: os.Getpid(), Started: now()}
+	var file *os.File
+	if a.lockDir != "" {
+		var err error
+		file, err = newJobFile(a.lockDir)
+		if err == nil {
+			defer removeJobFile(file)
+		} else {
+			fmt.Fprintln(out, "Live job listing unavailable:", err)
+		}
+	}
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	var lastRecord cliJob
+	var written time.Time
+	var lastTests string
+
 	for {
 		a.mu.Lock()
 		j := a.jobs[id]
@@ -347,10 +413,30 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 		}
 		status, reason := t.Status, t.Reason
 		body, err := a.readBody(t)
+		if j != nil && info.Project == "" {
+			info.Project = filepath.Base(j.project.Path)
+		}
+		info.Workflow = t.Workflow
+		info.Status = status
+		info.Updated = t.Updated
+		info.Workers = nil
 		var events []string
 		for _, act := range body.Activities {
+			if busy(act.Status) {
+				info.Workers = append(info.Workers, act.Step+"/"+act.Agent+"/"+act.Provider+"/"+act.Mode)
+			}
+			if act.Parent == "" && act.Tests != "" && act.Tests != "not_applicable" {
+				lastTests = act.Tests
+			}
+			if act.Tests != "" && act.Tests != "not_applicable" && !seen[act.ID+"/tests"] {
+				events = append(events, fmt.Sprintf("  %s · agent-reported tests: %s", act.Agent, strings.ReplaceAll(act.Tests, "_", " ")))
+				seen[act.ID+"/tests"] = true
+			}
 			if !seen[act.ID] {
-				label := act.Name + " · " + act.Agent + " · " + act.Provider
+				label := time.UnixMilli(act.Started).Format("15:04:05") + " · " + act.Name + " · " + workerLabel(act.Agent, act.Provider, act.Model, act.Effort)
+				if act.Mode != "" {
+					label += " · mode " + act.Mode
+				}
 				if act.Parent != "" {
 					label = "  ↳ " + label
 				}
@@ -370,6 +456,14 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 		if err != nil {
 			return err
 		}
+		if file != nil && (lastRecord.Status != info.Status || !slices.Equal(info.Workers, lastRecord.Workers) || time.Since(written) >= time.Second) {
+			if err := writeJobFile(file, info); err != nil {
+				fmt.Fprintln(out, "Live job update failed:", err)
+				file = nil
+			}
+			lastRecord = info
+			written = time.Now()
+		}
 		for _, e := range events {
 			fmt.Fprintln(out, terminalText(e))
 		}
@@ -377,7 +471,10 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 			if status != "completed" {
 				return errors.New(terminalText(reason))
 			}
-			fmt.Fprintln(out, "Completed")
+			if lastTests == "" {
+				lastTests = "no test result reported"
+			}
+			fmt.Fprintln(out, "Completed · workflow · latest agent-reported tests:", strings.ReplaceAll(lastTests, "_", " "))
 			return nil
 		}
 		if status == "paused" {
@@ -394,6 +491,8 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
+		case <-tick.C:
+			fmt.Fprintln(out, info.line())
 		case line, ok := <-*lines:
 			if !ok {
 				*lines = nil
@@ -409,12 +508,21 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 			case "/help":
 				fmt.Fprint(out, help)
 				continue
+			case "/jobs":
+				if err := listCLIJobs(a.lockDir, out); err != nil {
+					fmt.Fprintln(out, err)
+				}
+				continue
 			case "/usage", "/models":
 				printProviders(ctx, a.lockDir, action == "/models", out)
 				continue
 			case "/stop", "/pause", "/resume", "/ask":
 				kind = action[1:]
 			default:
+				if strings.HasPrefix(action, "/") {
+					fmt.Fprintln(out, "Command unavailable during a run. Use /ask, /pause, /resume or /stop. Use /exit when idle.")
+					continue
+				}
 				rest = line
 			}
 			if err := a.Control(id, kind, rest); err != nil {

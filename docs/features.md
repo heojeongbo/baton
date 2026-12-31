@@ -16,6 +16,7 @@ This comparison uses public product pages and documentation reviewed on December
 - [Yardsort](https://github.com/joaoh82/yardsort) inspired worktrees and handoffs. Create a branch from HEAD, copy the project configuration and continue in a separate folder. A handoff prepares recent requests, stage reports and changed paths for review before sending. Copy it as Markdown for another session.
 - [Fletch](https://fletch.sh/docs/) informed the review flow. Select a file or a specific old or new line in the expanded diff, add a question and prepare a read-only review. A changed patch clears the line selection. Review findings and local verification failures can trigger a bounded repair loop.
 - [Prowl](https://github.com/onevcat/Prowl) informed the attention queue. Use ⌘U to find blocked work, view active subagents and return to a conversation. Add frequent requests as workflow shortcuts. The menu bar summarizes desktop jobs.
+- [Orca project grouping](https://api.onorca.dev/docs/model/multi-repo-projects) informed the sidebar. Baton supports virtual folders, grouping by parent directory and pinned projects. Each project has its own [interactive terminals and agent tabs](workspaces.md#run-interactive-terminals).
 - The usage panel separates shared provider limits from model token counts. Live subagent rows show the provider, role, model, effort and state. A waiting coordinator displays its dependency on the assistants.
 
 ## Boundaries
@@ -29,4 +30,4 @@ This comparison uses public product pages and documentation reviewed on December
 | Connectivity | Two registered CLI providers are included. Mobile access, remote terminals, broadcasting prompts and monitoring other apps are outside this release. |
 | Code navigation | File and line review are available. There is no persistent code graph or integrated source editor. |
 
-Baton implements these workflows in Go and TypeScript. It includes no source code, icons or screen captures from the three reference products.
+Baton implements these workflows in Go and TypeScript. It includes no source code, icons or screen captures from the reference products.

@@ -26,16 +26,17 @@ func TestLocalProviders(t *testing.T) {
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	write(t, filepath.Join(dir, "claude"), `#!/bin/sh
 cat > request
-echo '{"type":"result","is_error":false,"structured_output":{"status":"ok","summary":"works"}}'
+echo '{"type":"result","is_error":false,"structured_output":{"status":"ok","summary":"works","tests":"not_run"}}'
 `)
 	write(t, filepath.Join(dir, "codex"), `#!/bin/sh
 cat > request
 while [ "$1" != "--output-last-message" ]; do shift || exit 1; done
-echo '{"status":"ok","summary":"works"}' > "$2"
+echo '{"status":"ok","summary":"works","tests":"not_run"}' > "$2"
 `)
 	for _, name := range []string{"claude", "codex"} {
-		answer, err := runCLI(t.Context(), request{Agent: Agent{Provider: name}, Dir: dir, Prompt: "$(touch BAD)"}, func(string) {})
-		if err != nil || answer.Summary != "works" {
+		var tests string
+		answer, err := runCLI(t.Context(), request{Tests: func(v string) { tests = v }, Agent: Agent{Provider: name}, Dir: dir, Prompt: "$(touch BAD)"}, func(string) {})
+		if err != nil || answer.Summary != "works" || tests != "not_run" {
 			t.Fatalf("%s result %+v %v", name, answer, err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "BAD")); !errors.Is(err, os.ErrNotExist) {

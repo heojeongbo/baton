@@ -15,10 +15,14 @@ import (
 // Only descriptors cross the UI boundary. Executable paths, flags and decoders
 // stay in the registered adapter, outside the user-editable workflow.
 type providerInfo struct {
-	StatusLine bool     `json:"statusLine,omitempty"`
-	Name       string   `json:"name"`
-	Levels     []string `json:"levels"`
-	Models     []string `json:"models,omitempty"`
+	Interactive bool             `json:"interactive,omitempty"`
+	Chrome      string           `json:"chrome,omitempty"`
+	Plugins     bool             `json:"plugins,omitempty"`
+	Modes       permissionPolicy `json:"modes"`
+	StatusLine  bool             `json:"statusLine,omitempty"`
+	Name        string           `json:"name"`
+	Levels      []string         `json:"levels"`
+	Models      []string         `json:"models,omitempty"`
 }
 type modelChoice struct {
 	ID      string   `json:"id"`
@@ -43,7 +47,7 @@ type providerStatus struct {
 func providerCatalog() map[string]providerInfo {
 	result := make(map[string]providerInfo, len(providers))
 	for key, p := range providers {
-		result[key] = providerInfo{Name: p.name, StatusLine: p.statusLine, Levels: p.levels, Models: p.models}
+		result[key] = providerInfo{Interactive: p.interactive, Chrome: p.chrome, Plugins: p.plugins != nil, Modes: p.permissionPolicy, Name: p.name, StatusLine: p.statusLine, Levels: p.levels, Models: p.models}
 	}
 	return result
 }

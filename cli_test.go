@@ -4,10 +4,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStandaloneCLI(t *testing.T) {
@@ -23,8 +25,14 @@ func TestStandaloneCLI(t *testing.T) {
 		}
 		return strings.TrimSpace(out.String())
 	}
-	if !strings.Contains(run("--dry-run", "test"), "security") {
-		t.Fatal("missing dry run")
+	preview := run("--dry-run", "test")
+	for _, want := range []string{"reviewer · claude · model opus · effort high", "↳ security · codex · model default", "On fix only · max 2 · restart at review"} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("missing %q in %s", want, preview)
+		}
+	}
+	if jobs := run("jobs"); !strings.Contains(jobs, "0 active Baton CLI runs") {
+		t.Fatal(jobs)
 	}
 	path := run("init")
 	if path != run("config") || !strings.HasPrefix(path, home) {
@@ -39,10 +47,10 @@ func TestStandaloneCLI(t *testing.T) {
 cat > prompt
 while [ "$1" != "--output-last-message" ]; do shift || exit 1; done
 echo '{"type":"turn.completed","usage":{"input_tokens":51,"output_tokens":16}}'
-echo '{"status":"ok","summary":"Plan complete"}' > "$2"
+echo '{"status":"ok","summary":"Plan complete","tests":"not_run"}' > "$2"
 `)
 	out := run("plan", "notes")
-	if !strings.Contains(out, "Plan complete") || !strings.Contains(out, "51") {
+	if !strings.Contains(out, "Plan complete") || !strings.Contains(out, "51") || !strings.Contains(out, "latest agent-reported tests: not run") {
 		t.Fatal(out)
 	}
 	base := filepath.Join(home, ".config", "baton")
@@ -66,5 +74,116 @@ echo '{"status":"ok","summary":"Plan complete"}' > "$2"
 	cfg, err := a.Settings(pid)
 	if err != nil || cfg.Raw != local || run("config") != cfg.Path {
 		t.Fatalf("import did not preserve CLI settings: %s %v", cfg.Path, err)
+	}
+}
+
+func TestCLICommands(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("TMUX", "")
+	write(t, filepath.Join(bin, "codex"), `#!/bin/sh
+echo codex >> calls
+cat > prompt
+while [ "$1" != "--output-last-message" ]; do shift || exit 1; done
+echo '{"status":"ok","summary":"Mock plan"}' > "$2"
+`)
+	write(t, filepath.Join(bin, "claude"), `#!/bin/sh
+echo claude >> calls
+cat > prompt
+echo '{"type":"result","structured_output":{"status":"ok","summary":"Mock review"}}'
+`)
+	for _, tc := range []struct {
+		name               string
+		args               []string
+		input, want, calls string
+	}{
+		{"idle controls", nil, "/pause\n/resume\n/stop\n/exit\n", "No active run", ""},
+		{"unknown command", nil, "/stpo\n/exit\n", "Unknown command", ""},
+		{"blank review line", nil, "/workflow review\n  \n/exit\n", "Mode · review", ""},
+		{"explicit review", nil, "/review\n", "Mock review", "claude\n"},
+		{"piped request ends at EOF", nil, "/plan test\n", "Completed", "codex\n"},
+		{"dry run after command", []string{"plan", "--dry-run", "check"}, "", "Settings ·", ""},
+		{"help after command", []string{"review", "--help"}, "", "Local coding workflows", ""},
+		{"escaped flag as prompt", []string{"plan", "--", "--help"}, "", "Mock plan", "codex\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			var out bytes.Buffer
+			args := append([]string{"--dir", project}, tc.args...)
+			if err := cli(ctx, args, strings.NewReader(tc.input), &out); err != nil {
+				t.Fatalf("cli: %v\n%s", err, out.String())
+			}
+			if !strings.Contains(out.String(), tc.want) {
+				t.Fatalf("output %q does not contain %q", out.String(), tc.want)
+			}
+			calls, err := os.ReadFile(filepath.Join(project, "calls"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(calls) != tc.calls {
+				t.Fatalf("provider calls %q, want %q", calls, tc.calls)
+			}
+		})
+	}
+}
+
+func TestCLIActiveCommandsDoNotBecomeQuestions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	run := &job{t: &Thread{ID: "active", Status: "paused"}, cancel: cancel}
+	app := &App{jobs: map[string]*job{run.t.ID: run}}
+	lines := make(chan string, 3)
+	lines <- "/exit"
+	lines <- "/unknown"
+	lines <- "What changed?"
+	close(lines)
+	var out bytes.Buffer
+	err := monitor(ctx, app, run.t.ID, &lines, nil, &out)
+	if err == nil || !strings.Contains(err.Error(), "approval input is unavailable") {
+		t.Fatalf("expected stop at EOF, got %v", err)
+	}
+	if len(run.questions) != 1 || run.questions[0] != "What changed?" {
+		t.Fatalf("unexpected queued questions %q", run.questions)
+	}
+}
+
+func TestLiveJobListingAndStaleRecords(t *testing.T) {
+	base := t.TempDir()
+	f, err := newJobFile(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(f.Name())
+	s := cliJob{Project: "demo", Workflow: "build", PID: os.Getpid(), Started: now(), Updated: now(), Status: "running", Workers: []string{"review/owner/codex", "review/sub/claude"}}
+	list := func() string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := listCLIJobs(base, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if err := writeJobFile(f, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); !strings.Contains(got, "1 active") || !strings.Contains(got, "review/sub/claude") {
+		t.Error(got)
+	}
+	s.Status = "paused"
+	s.Workers = nil
+	if err := writeJobFile(f, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); !strings.Contains(got, "awaiting approval") || strings.Contains(got, "review/sub/claude") {
+		t.Error(got)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); !strings.Contains(got, "0 active") {
+		t.Error("abandoned job counted as live", got)
 	}
 }

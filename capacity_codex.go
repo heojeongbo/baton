@@ -157,7 +157,7 @@ func inspectCodex(ctx context.Context, _ string) providerStatus {
 		}
 		return errors.New("No response from Codex")
 	}
-	if rpc(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "baton", "title": "Baton", "version": "0.2.0"}}, &struct{}{}) != nil {
+	if rpc(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "baton", "title": "Baton", "version": "0.3.0"}}, &struct{}{}) != nil {
 		return unavailable
 	}
 	if enc.Encode(map[string]string{"method": "initialized"}) != nil {

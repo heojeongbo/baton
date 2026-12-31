@@ -54,17 +54,27 @@ export function Modal({
   close,
   children,
   wide = false,
+  hideClose = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
+  hideClose?: boolean;
 }) {
   const el = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = el.current;
+    const previous = document.activeElement;
     d?.showModal();
-    return () => d?.close();
+    d?.querySelector<HTMLElement>(
+      "input.search, [data-initial-focus], .workspaceForm input",
+    )?.focus();
+    return () => {
+      d?.close();
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -82,9 +92,11 @@ export function Modal({
       <section>
         <div className="dialogHead">
           <strong>{title}</strong>
-          <button aria-label="닫기" className="icon" onClick={close}>
-            <X />
-          </button>
+          {!hideClose && (
+            <button aria-label="닫기" className="icon" onClick={close}>
+              <X />
+            </button>
+          )}
         </div>
         {children}
       </section>
@@ -135,10 +147,16 @@ export const Code = memo(function Code(props: {
   );
 });
 const MarkdownView = lazy(() => import("./prose"));
-export const Prose = memo(function Prose({ text }: { text: string }) {
+export const Prose = memo(function Prose({
+  text,
+  openFile,
+}: {
+  text: string;
+  openFile?: (href: string) => void;
+}) {
   return (
     <Suspense fallback={<div className="prose pendingText">{text}</div>}>
-      <MarkdownView text={text} />
+      <MarkdownView text={text} openFile={openFile} />
     </Suspense>
   );
 });

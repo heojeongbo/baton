@@ -19,7 +19,7 @@
   --surface: var(--bg);
   --lift: 0 2px 6px #11100008, 0 9px 34px #1110000c;
   --shadow: 0 2px 7px #00000008, 0 7px 27px #00000008;
-  font-size: 1.0rem;
+  font-size: 1rem;
   letter-spacing: -0.012em;
   -webkit-font-smoothing: antialiased;
 }
@@ -162,8 +162,7 @@ select,
   width: 100%;
   justify-content: flex-start;
   gap: 11px;
-  height: 40px;
-  font-size: 1.0rem;
+  min-height: 40px;
   font-weight: 500;
 }
 .sidebar nav > button svg {
@@ -271,8 +270,7 @@ select,
   width: 100%;
   padding: 9px 12px 9px 33px;
   justify-content: space-between;
-  height: 37px;
-  font-size: 1.0rem;
+  min-height: 37px;
 }
 .liveCount {
   color: var(--ok);
@@ -280,7 +278,17 @@ select,
   border-radius: 16px;
   margin-left: auto;
   padding: 2px 7px;
-  font-size: 0.8462rem;
+  font-size: calc(var(--accent-size) * 0.85);
+}
+.pluginLauncher {
+  justify-content: flex-start;
+  padding: 9px 11px;
+  font-weight: 500;
+  gap: 10px;
+}
+.pluginLauncher svg:last-child {
+  margin-left: auto;
+  color: var(--dim);
 }
 .sideFooter {
   gap: 6px;
@@ -368,7 +376,6 @@ select,
 }
 h1 {
   margin: 16px 0 30px;
-  font-size: clamp(24px, 2.25vw, 28px);
   letter-spacing: -0.042em;
   font-weight: 620;
   text-align: center;
@@ -400,8 +407,6 @@ h1 {
   min-height: 37px;
   padding: 0 9px;
   margin-bottom: 10px;
-  font-size: 1.1538rem;
-  line-height: 1.55;
   font-weight: 420;
   letter-spacing: -0.01em;
 }
@@ -464,7 +469,7 @@ button.send:disabled {
 }
 .quick > button,
 .draftButton,
-.buttons > button {
+.buttons > button:not(.primary, .danger) {
   border: 1px solid var(--line);
   border-radius: 30px;
   padding: 9px 16px;
@@ -570,8 +575,6 @@ button.send:disabled {
   display: flex;
   flex-direction: column;
   gap: 26px;
-  font-size: 1.0769rem;
-  line-height: 1.7;
   font-weight: 410;
   letter-spacing: -0.012em;
   padding-bottom: 14px;
@@ -770,7 +773,7 @@ button.send:disabled {
 }
 .tabs button:not(.icon) {
   height: 100%;
-  font-size: 1.0rem;
+  font-size: inherit;
   background: none;
   border-radius: 0;
   border-bottom: 2px solid transparent;
@@ -794,7 +797,7 @@ button.send:disabled {
   overflow-wrap: anywhere;
 }
 .location span {
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -811,7 +814,7 @@ button.send:disabled {
 .diffHead {
   padding: 17px 2px;
   gap: 9px;
-  font-size: 1.0rem;
+  font-size: inherit;
   font-weight: 550;
 }
 
@@ -852,7 +855,7 @@ button.send:disabled {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 1.0rem;
+  font-size: inherit;
   line-height: 24px;
   font-weight: 600;
 }
@@ -904,7 +907,7 @@ button.send:disabled {
 .meta,
 .activityDetail {
   margin: 0 4px 0 36px;
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   color: var(--dim);
   overflow-wrap: anywhere;
   line-height: 1.6;
@@ -915,6 +918,7 @@ button.send:disabled {
   font-weight: 500;
 }
 .activityDetail {
+  font-size: var(--inspector-size);
   color: var(--accent);
   margin-top: 5px;
 }
@@ -924,7 +928,7 @@ button.send:disabled {
   margin: 9px 0 0 32px;
   border-radius: 12px;
   line-height: 1.65;
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   max-height: 320px;
   overflow: auto;
 }
@@ -941,7 +945,7 @@ button.send:disabled {
 .planned {
   color: var(--dim);
   gap: 13px;
-  font-size: 1.0rem;
+  font-size: inherit;
   padding: 10px 5px 15px 8px;
 }
 .planned div {
@@ -973,7 +977,7 @@ button.send:disabled {
 }
 .changeHint {
   color: var(--dim);
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   margin-bottom: 14px;
 }
 .file {
@@ -987,14 +991,14 @@ button.send:disabled {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   padding: 9px 2px;
   gap: 6px;
 }
 .stats {
   display: inline-flex;
   gap: 5px;
-  font-size: 0.9231rem;
+  font-size: var(--label-size);
   font-variant-numeric: tabular-nums;
   margin-left: auto;
 }
@@ -1006,7 +1010,6 @@ button.send:disabled {
   overflow: auto;
   -webkit-user-select: text;
   user-select: text;
-  font: 12px/1.75 var(--mono);
   tab-size: 2;
   margin: 0;
   background: var(--sub);
@@ -1032,7 +1035,7 @@ button.send:disabled {
 }
 .line {
   display: block;
-  min-height: 1.75em;
+  min-height: calc(1em * var(--code-line));
   padding: 0 14px;
 }
 .patch .line {
@@ -1194,7 +1197,7 @@ input.search {
   gap: 8px;
 }
 .settingsTabs button {
-  font-size: 1.0rem;
+  font-size: 1rem;
   font-weight: 500;
 }
 .configArea {
@@ -1218,7 +1221,8 @@ input.search {
   padding: 10px 21px;
 }
 .agentForm :is(select, input) {
-  height: 39px;
+  min-height: 39px;
+  padding-block: 6px;
   font-size: 0.9615rem;
   padding-inline: 12px;
 }
@@ -1279,7 +1283,7 @@ input.search {
 }
 .intro {
   margin: 12px 0;
-  font-size: 1.0rem;
+  font-size: 1rem;
   line-height: 1.65;
 }
 .intro svg {
@@ -1315,7 +1319,6 @@ input.search {
   resize: none;
   flex: 1;
   background: var(--sub);
-  font: 12px/1.7 var(--mono);
   padding: 15px;
   white-space: pre;
   letter-spacing: 0;
@@ -1513,14 +1516,11 @@ input.search {
   padding: 13px 16px;
 }
 .settings .mdEdit {
-  font:
-    13px/1.65 var(--mono),
-    Pretendard;
   letter-spacing: 0;
   resize: vertical;
 }
 .mdPreview {
-  font-size: 1.0rem;
+  font-size: 1rem;
   line-height: 1.6;
   margin-bottom: 20px;
 }
@@ -1545,4 +1545,31 @@ input.search {
 }
 .settingsFoot small {
   overflow-wrap: anywhere;
+}
+.composer .dispatchHint {
+  display: flex;
+  margin: 0 0 6px;
+  padding: 5px 9px;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--dim);
+  font-size: var(--label-size, 12px);
+  gap: 6px;
+  align-items: center;
+  line-height: 1.4;
+  text-align: left;
+}
+.dispatchHint span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dispatchHint svg {
+  flex-shrink: 0;
+}
+.testOutcome.failed,
+.testOutcome.not_run {
+  font-weight: 550;
+  color: var(--ink);
 }

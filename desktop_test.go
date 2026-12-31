@@ -27,3 +27,17 @@ func TestMenuTracksActiveWorkers(t *testing.T) {
 		t.Fatalf("redundant publications %d", count)
 	}
 }
+
+func TestMenuShowsInteractiveAgents(t *testing.T) {
+	t.Parallel()
+	a := &App{state: State{Projects: []Project{{ID: "p", Name: "Example"}}},
+		terminals: terminalHub{
+			{ready: true, info: terminalInfo{Project: "p", ID: "first", Kind: "codex"}},
+			{ready: true, info: terminalInfo{Project: "p", ID: "other", Kind: "shell"}},
+			{ready: true, info: terminalInfo{Project: "p", ID: "done", Kind: "claude", Exited: true}},
+		}}
+	view := a.menu()
+	if !strings.Contains(view.Summary, "터미널 2 (에이전트 1)") || len(view.Tasks) != 2 || view.Tasks[0].Thread != "terminal/first" || view.Tasks[0].Stage != "Codex" {
+		t.Fatalf("incorrect terminal summary %+v", view)
+	}
+}

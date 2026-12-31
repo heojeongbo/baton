@@ -23,35 +23,53 @@ type Usage struct {
 	Output int64  `json:"output_tokens"`
 }
 type request struct {
-	Usage  func(Usage)
-	Limit  func(limitWindow)
-	Agent  Agent
-	Dir    string
-	Prompt string
-	Write  bool
+	Permission string
+	Tests      func(string)
+	Usage      func(Usage)
+	Limit      func(limitWindow)
+	Agent      Agent
+	Dir        string
+	Prompt     string
+	Write      bool
 }
 type report struct {
 	Status  string `json:"status"`
 	Summary string `json:"summary"`
 }
 type runner func(context.Context, request, func(string)) (report, error)
+type permissionPolicy struct {
+	Read  string `json:"read"`
+	Write string `json:"write"`
+	Auto  string `json:"auto,omitempty"`
+	YOLO  string `json:"yolo,omitempty"`
+}
+
+var codexPolicy = permissionPolicy{Read: "read-only", Write: "workspace-write", Auto: "approve-for-me", YOLO: "dangerously-bypass-approvals-and-sandbox"}
+var claudePolicy = permissionPolicy{Read: "plan", Write: "acceptEdits", Auto: "auto", YOLO: "bypassPermissions"}
+
 type provider struct {
-	decode     func([]byte, func(Usage)) (string, []byte)
-	name       string
-	statusLine bool
-	models     []string
-	inspect    func(context.Context, string) providerStatus
-	observe    func([]byte, func(limitWindow))
-	levels     []string
-	args       func(request, string) []string
-	response   func(string, []byte) ([]byte, error)
+	permissionPolicy
+	interactive bool
+	chrome      string
+	plugins     *pluginAdapter
+	decode      func([]byte, func(Usage)) (string, []byte)
+	name        string
+	statusLine  bool
+	models      []string
+	inspect     func(context.Context, string) providerStatus
+	observe     func([]byte, func(limitWindow))
+	levels      []string
+	args        func(request, string) []string
+	response    func(string, []byte) ([]byte, error)
 }
 
 var codexLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 var providers = map[string]provider{
 	"codex": {
-		name:    "Codex",
+		name:             "Codex",
+		permissionPolicy: codexPolicy,
+		interactive:      true, chrome: "devtools", plugins: codexPlugins,
 		inspect: inspectCodex,
 		levels:  codexLevels,
 		args:    codexArgs,
@@ -60,7 +78,9 @@ var providers = map[string]provider{
 		},
 	},
 	"claude": {
-		name:       "Claude Code",
+		name:             "Claude Code",
+		permissionPolicy: claudePolicy,
+		interactive:      true, chrome: "extension", plugins: claudePlugins,
 		statusLine: true,
 		models:     []string{"opus", "sonnet", "haiku"},
 		inspect:    inspectClaude,
@@ -76,7 +96,7 @@ var providers = map[string]provider{
 	},
 }
 
-const schema = `{"type":"object","properties":{"status":{"type":"string","enum":["ok","fix","blocked"]},"summary":{"type":"string"}},"required":["status","summary"],"additionalProperties":false}`
+const schema = `{"type":"object","properties":{"status":{"type":"string","enum":["ok","fix","blocked"]},"summary":{"type":"string"},"tests":{"type":"string","enum":["passed","failed","not_run","not_applicable"]}},"required":["status","summary","tests"],"additionalProperties":false}`
 
 func flags(a Agent) []string {
 	var args []string
@@ -88,21 +108,39 @@ func flags(a Agent) []string {
 	}
 	return args
 }
-func codexArgs(r request, dir string) []string {
-	sandbox := "read-only"
-	if r.Write {
-		sandbox = "workspace-write"
+func (p permissionPolicy) mode(write bool, permission string) string {
+	if !write {
+		return p.Read
 	}
+	switch permission {
+	case "yolo":
+		return p.YOLO
+	case "auto":
+		return p.Auto
+	default:
+		return p.Write
+	}
+}
+
+func codexArgs(r request, dir string) []string {
 	args := append([]string{"exec"}, flags(r.Agent)...)
-	return append(args, "--ephemeral", "--json", "--no-subagents", "--skip-git-repo-check", "--sandbox", sandbox, "--output-schema", filepath.Join(dir, "schema.json"), "--output-last-message", filepath.Join(dir, "reply.json"), "--color", "never", "-")
+	mode := codexPolicy.mode(r.Write, r.Permission)
+	args = append(args, "--ephemeral", "--json", "--no-subagents", "--skip-git-repo-check")
+	if r.Write && (r.Permission == "auto" || r.Permission == "yolo") {
+		args = append(args, "--"+mode)
+	} else {
+		args = append(args, "--sandbox", mode)
+	}
+	return append(args, "--output-schema", filepath.Join(dir, "schema.json"), "--output-last-message", filepath.Join(dir, "reply.json"), "--color", "never", "-")
 }
 func claudeArgs(r request, _ string) []string {
 	args := append([]string{"-p"}, flags(r.Agent)...)
-	args = append(args, "--no-session-persistence", "--verbose", "--output-format", "stream-json", "--json-schema", schema, "--strict-mcp-config")
-	if !r.Write {
-		return append(args, "--permission-mode", "plan", "--tools", "Read,Grep,Glob")
+	args = append(args, "--no-session-persistence", "--verbose", "--output-format", "stream-json", "--json-schema", schema, "--strict-mcp-config", "--no-chrome")
+	tools := "Read,Grep,Glob"
+	if r.Write {
+		tools += ",Edit,Write,Bash"
 	}
-	return append(args, "--permission-mode", "acceptEdits", "--tools", "Read,Grep,Glob,Edit,Write,Bash")
+	return append(args, "--permission-mode", claudePolicy.mode(r.Write, r.Permission), "--tools", tools)
 }
 
 // Keep escaped quotes and spaces within one value. Hide truncated quoted values to end of line.
@@ -265,10 +303,19 @@ func runCLI(ctx context.Context, r request, progress func(string)) (report, erro
 	if err != nil {
 		return report{}, fmt.Errorf("결과를 읽을 수 없습니다: %w", err)
 	}
-	var out report
+	var out struct {
+		report
+		Tests string `json:"tests"`
+	}
 	if json.Unmarshal(raw, &out) != nil || strings.TrimSpace(out.Summary) == "" || (out.Status != "ok" && out.Status != "fix" && out.Status != "blocked") {
 		return report{}, errors.New("CLI 응답 형식이 올바르지 않습니다")
 	}
+	if r.Tests != nil {
+		switch out.Tests {
+		case "passed", "failed", "not_run", "not_applicable":
+			r.Tests(out.Tests)
+		}
+	}
 	out.Summary = clip(redact(out.Summary), 16000)
-	return out, nil
+	return out.report, nil
 }

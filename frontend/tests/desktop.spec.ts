@@ -9,8 +9,17 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => {
     throw e;
   });
+  await page.exposeFunction("parseSavedConfig", (source: string) =>
+    parse(source),
+  );
   await page.addInitScript(
     ({ config, raw }) => {
+      const parseSavedConfig = (value: string) =>
+        (
+          window as unknown as {
+            parseSavedConfig: (source: string) => Promise<typeof config>;
+          }
+        ).parseSavedConfig(value);
       const state: State = {
         projects: [],
         threads: [],
@@ -18,10 +27,28 @@ test.beforeEach(async ({ page }) => {
         catalog: {
           codex: {
             name: "Codex",
+            interactive: true,
+            plugins: true,
+            chrome: "devtools",
+            modes: {
+              read: "read-only",
+              write: "workspace-write",
+              auto: "approve-for-me",
+              yolo: "dangerously-bypass-approvals-and-sandbox",
+            },
             levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
           },
           claude: {
             name: "Claude Code",
+            interactive: true,
+            plugins: true,
+            chrome: "extension",
+            modes: {
+              read: "plan",
+              write: "acceptEdits",
+              auto: "auto",
+              yolo: "bypassPermissions",
+            },
             statusLine: true,
             levels: ["low", "medium", "high", "xhigh", "max"],
             models: ["opus", "sonnet", "haiku"],
@@ -36,9 +63,127 @@ test.beforeEach(async ({ page }) => {
         EventsOn: () => () => {},
         ClipboardSetText: async () => true,
       };
+      const terminals: import("../src/bridge").TerminalInfo[] = [];
+      let nextTerm = 0;
+      const sources = {
+        folders: [] as string[],
+        files: {
+          "@ABCDEFGHIJKLMNOPQRSTUVWXYZ/SKILL.md": "/Personal/Review/SKILL.md",
+        },
+      };
+      const installed = new Map<string, boolean>([["helper@demo", true]]);
       window.go = {
         main: {
           App: {
+            PluginPage: async (provider, full, q) => {
+              const entries: import("../src/bridge").Plugin[] = (
+                provider === "claude"
+                  ? ["helper@demo", "second@tools"]
+                  : ["chrome@openai-bundled"]
+              ).map((id) => {
+                const active = provider === "codex" || installed.has(id);
+                return {
+                  id,
+                  installed: active,
+                  enabled: provider === "codex" || !!installed.get(id),
+                  actions:
+                    provider === "codex"
+                      ? null
+                      : active
+                        ? [installed.get(id) ? "disable" : "enable", "remove"]
+                        : ["install"],
+                };
+              });
+              const items = entries.filter(
+                (v) => (full || v.installed) && v.id.includes(q),
+              );
+              return {
+                items,
+                connector: "system",
+                package: "chrome-devtools-mcp@1.17.0",
+                total: items.length,
+                installed: entries.filter((v) => v.installed).length,
+              };
+            },
+            ChangePlugin: async (provider, id, action) => {
+              if (provider !== "claude") throw Error("Wrong CLI");
+              if (!window.confirm(id)) return false;
+              if (action === "remove") installed.delete(id);
+              else installed.set(id, action !== "disable");
+              return true;
+            },
+            RoleFolderEntries: async (_, dir) => ({
+              items:
+                dir === "."
+                  ? [{ name: "design", directory: true }]
+                  : [{ name: "SKILL.md", directory: false }],
+              partial: false,
+            }),
+            AttachRoleFile: async () => ({
+              sources: { ...sources },
+              skills: ["@ABCDEFGHIJKLMNOPQRSTUVWXYZ/SKILL.md"],
+              context: [],
+            }),
+            RoleSources: async () => ({ ...sources }),
+            ChooseRoleFolder: async () => {
+              sources.folders = ["/Personal/Review"];
+              return { ...sources };
+            },
+            UnlinkRoleFolder: async () => {
+              sources.folders = [];
+              return { ...sources };
+            },
+            ChooseRoleFiles: async (_, folder) => ({
+              sources: { ...sources },
+              context: folder ? [] : ["docs/plan.md"],
+              skills: folder ? ["@ABCDEFGHIJKLMNOPQRSTUVWXYZ/SKILL.md"] : [],
+            }),
+            RoleFiles: async () => ({
+              context: ["docs/plan.md"],
+              skills: ["review-skill"],
+            }),
+            DocumentEntries: async (_, folder) => ({
+              partial: false,
+              items:
+                folder === "."
+                  ? [
+                      { name: "guides", directory: true },
+                      { name: "README.md", directory: false },
+                      { name: "design.mmd", directory: false },
+                    ]
+                  : [{ name: "guide.md", directory: false }],
+            }),
+            ReadDocument: async (_, path) => {
+              if (path === "README.md")
+                return "# Example\n\n[See guide](guides/guide.md)\n\n- [x] Done\n\n| A | B |\n|--|--|\n| 1 | 2 |\n\n$E=mc^2$\n\n```mermaid\nflowchart LR\nA-->B\n```\n\n![remote](https://example.invalid/remote)\n<script>throw Error()</script>";
+              if (path === "design.mmd") return "bad syntax";
+              return "## Guide\n\n[Escape](../../private.md)";
+            },
+            Terminals: async () => [...terminals],
+            OpenTerminal: async (project, kind) => {
+              const tab = {
+                project,
+                kind,
+                exited: false,
+                id: "s" + ++nextTerm,
+              };
+              terminals.push(tab);
+              return tab;
+            },
+            ReadTerminal: async (id, offset) => ({
+              data: offset ? "" : btoa("Session " + id),
+              offset: 10,
+              truncated: false,
+              exited: false,
+            }),
+            WriteTerminal: async () => {},
+            ResizeTerminal: async () => {},
+            CloseTerminal: async (id) => {
+              terminals.splice(
+                terminals.findIndex((t) => t.id === id),
+                1,
+              );
+            },
             ProviderStatus: async (id) =>
               id === "codex"
                 ? {
@@ -96,7 +241,7 @@ test.beforeEach(async ({ page }) => {
             },
             Settings: async (id) => ({
               raw: configs.get(id) || raw,
-              config,
+              config: await parseSavedConfig(configs.get(id) || raw),
               path: "/data/config.yaml",
             }),
             DefaultConfig: async () => raw,
@@ -154,6 +299,7 @@ test.beforeEach(async ({ page }) => {
                     id: "b",
                     name: "구현",
                     step: "implement",
+                    tests: "not_run",
                     agent: "developer",
                   },
                   {
@@ -262,6 +408,7 @@ test("project switching and live inspector", async ({ page }, info) => {
     page.getByText("서브에이전트 분석 중", { exact: true }),
   ).toBeVisible();
   await expect(page.locator(".codebox .line")).toBeVisible();
+  await expect(page.getByText("에이전트 보고 · 테스트 미실행")).toBeVisible();
   await page.screenshot({ path: info.outputPath("running.png") });
   await button("일시정지").click();
   await expect(button("질문하기")).toBeDisabled();
@@ -529,7 +676,7 @@ test("appearance preview, revert, persistence and compact window", async ({
   await btn("전체 Geist Pixel").click();
   await page.getByLabel("인터페이스 크기").press("End");
   await page.getByLabel("코드 · YAML 크기").press("End");
-  await expect(page.locator(".typeSample code")).toHaveCSS("font-size", "18px");
+  await expect(page.locator(".typeSample code")).toHaveCSS("font-size", "24px");
   await expect(btn("저장")).toBeInViewport();
   await page.screenshot({ path: info.outputPath("appearance.png") });
   await btn("저장").click();
@@ -544,12 +691,12 @@ test("appearance preview, revert, persistence and compact window", async ({
   const box = page.getByLabel("메시지", { exact: true });
   await box.fill("코드 크기 확인");
   await box.press("Enter");
-  await expect(page.locator(".codebox .line")).toHaveCSS("font-size", "18px");
+  await expect(page.locator(".codebox .line")).toHaveCSS("font-size", "24px");
   await page.locator(".tabs").getByText("변경 사항").click();
   await btn("src/auth.ts 크게 보기").click();
   await expect(page.locator(".bigDiff .line.plus")).toHaveCSS(
     "font-size",
-    "18px",
+    "24px",
   );
   await page.keyboard.press("Escape");
   await btn("글꼴과 크기").click();
@@ -581,4 +728,602 @@ test("model suggestions never replace custom IDs and levels follow the provider"
   await expect(page.getByLabel("YAML", { exact: true })).toHaveValue(
     /future\/model-v9/,
   );
+});
+
+test("new projects isolate drafts and saving settings retains other workflow choices", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const box = page.getByLabel("메시지", { exact: true });
+  await button("새 프로젝트").click();
+  await button("계획만").click();
+  await box.fill("Atlas draft");
+  await button("새 프로젝트").click();
+  await expect(button("작업 프로젝트 선택")).toContainText("Orbit");
+  await expect(box).toHaveValue("");
+  await box.fill("Orbit draft");
+  await button("설정").click();
+  await page.getByLabel("developer effort").selectOption("low");
+  await button("저장").click();
+  await button("Atlas").first().click();
+  await expect(box).toHaveValue("Atlas draft");
+  await expect(button("워크플로 선택")).toContainText("계획만");
+  await button("Orbit").first().click();
+  await expect(box).toHaveValue("Orbit draft");
+});
+
+test("Enter asks while paused and only the approval button resumes with guidance", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("새 프로젝트").click();
+  const box = page.getByLabel("메시지", { exact: true });
+  await box.fill("Review this project");
+  await box.press("Enter");
+  await button("일시정지").click();
+  await expect(button("승인하고 계속")).toBeVisible();
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    const control = app.Control;
+    app.Control = async (thread, action, text) => {
+      document.body.dataset.action = JSON.stringify([action, text]);
+      if (action !== "ask") await control(thread, action, text);
+    };
+  });
+  await box.press("Enter");
+  await expect(page.locator("body")).not.toHaveAttribute("data-action");
+  await box.fill("What changed?");
+  await box.press("Enter");
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-action",
+    JSON.stringify(["ask", "What changed?"]),
+  );
+  await expect(button("승인하고 계속")).toBeEnabled();
+  await box.fill("Include tests");
+  await button("승인하고 계속").click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-action",
+    JSON.stringify(["resume", "Include tests"]),
+  );
+  await expect(button("일시정지")).toBeVisible();
+});
+
+test("late launch responses preserve navigation and edits made in flight", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("새 프로젝트").click();
+  await button("새 프로젝트").click();
+  await button("Atlas").first().click();
+  const box = page.getByLabel("메시지", { exact: true });
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    const start = app.Start;
+    app.Start = async (...args) => {
+      await new Promise<void>((resolve) =>
+        window.addEventListener("finish-start", () => resolve(), {
+          once: true,
+        }),
+      );
+      return start(...args);
+    };
+  });
+  await box.fill("Run in Atlas");
+  await box.press("Enter");
+  await expect(button("보내기")).toBeDisabled();
+  await box.fill("New Atlas draft");
+  await button("Orbit").first().click();
+  await expect(button("작업 프로젝트 선택")).toContainText("Orbit");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-start")));
+  await expect(page.locator(".thread")).toHaveCount(1);
+  await expect(button("작업 프로젝트 선택")).toContainText("Orbit");
+  await page.locator(".projectRow .pick").first().click();
+  await expect(box).toHaveValue("New Atlas draft");
+});
+
+test("desktop commands work before adding a project and command typos never launch jobs", async ({
+  page,
+}) => {
+  const box = page.getByLabel("메시지", { exact: true });
+  for (const [command, title] of [
+    ["/help", "Baton 사용 방법"],
+    ["/usage", "사용량과 한도"],
+    ["/status", "실행 현황"],
+    ["/settings", "새 프로젝트 기본 설정"],
+    ["/font", "글꼴과 크기"],
+  ]) {
+    await box.fill(command);
+    await box.press("Enter");
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await expect(page.locator(".projectRow")).toHaveCount(0);
+  await box.fill("First draft");
+  await box.press("Enter");
+  await expect(page.getByLabel("작업 프로젝트 선택")).toContainText("Atlas");
+  await expect(box).toHaveValue("First draft");
+  await box.fill("/usgae");
+  await box.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("/help");
+  await expect(box).toHaveValue("/usgae");
+  await expect(page.locator(".thread")).toHaveCount(0);
+});
+test("folder lifecycle", async ({ page }) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  const group = (name: string) =>
+    page.locator(".projectGroup").filter({ has: btn(name + " 폴더") });
+  await page.setViewportSize({ width: 900, height: 650 });
+  await btn("새 프로젝트").click();
+  await btn("새 프로젝트").click();
+  await btn("Orbit 즐겨찾기").click();
+  await expect(page.locator(".projectRow .pick").first()).toContainText(
+    "Orbit",
+  );
+  await btn("폴더 만들기").click();
+  await page.getByLabel("폴더 이름", { exact: true }).fill("개인");
+  await page.getByLabel("Atlas 선택", { exact: true }).check();
+  await btn("저장").click();
+  await expect(group("개인")).toContainText("Atlas");
+  await expect(group("미분류")).toContainText("Orbit");
+  await btn("개인 폴더").click();
+  await expect(page.locator(".projectRow")).toHaveCount(1);
+  await btn("프로젝트 검색").click();
+  await page.getByLabel("프로젝트 필터").fill("atlas");
+  await expect(page.locator(".projectRow")).toHaveCount(1);
+  await expect(page.locator(".projectRow .pick").first()).toContainText(
+    "Atlas",
+  );
+  await page.keyboard.press("Escape");
+  await btn("개인 폴더").click();
+  await btn("개인 폴더 편집").click();
+  await page.getByLabel("폴더 이름", { exact: true }).fill("백엔드");
+  await btn("저장").click();
+  await page
+    .locator(".projectRow .pick")
+    .filter({ hasText: "Orbit" })
+    .dragTo(btn("백엔드 폴더"));
+  await expect(group("백엔드")).toContainText("Orbit");
+  await expect(page.locator(".projectRow .pick").first()).toContainText(
+    "Orbit",
+  );
+  await btn("상위 폴더로 묶기").click();
+  await expect(group("Developer")).toContainText("Orbit");
+  await btn("상위 폴더로 묶기").click();
+  await btn("백엔드 폴더 편집").click();
+  await btn("폴더 삭제").click();
+  await btn("폴더만 삭제").click();
+  await expect(page.locator(".projectRow")).toHaveCount(2);
+  await expect(btn("백엔드 폴더")).toHaveCount(0);
+});
+
+test("open project Markdown, render math and diagrams, follow local files only", async ({
+  page,
+}, info) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  let external = false;
+  page.on("request", (r) => {
+    if (r.url().includes("example.invalid")) external = true;
+  });
+  await btn("새 프로젝트").click();
+  await page.keyboard.press("Meta+o");
+  await expect(page.getByLabel("문서 필터")).toBeFocused();
+  await btn("README.md").click();
+  const preview = page.locator(".readerText");
+  await expect(preview.locator("table")).toBeVisible();
+  await expect(preview.locator(".katex")).toBeVisible();
+  const figure = preview.getByRole("img", { name: "Mermaid 다이어그램" });
+  await expect(figure).toBeVisible();
+  await expect
+    .poll(() => figure.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(preview.locator("script,iframe,object,svg a")).toHaveCount(0);
+  expect(external).toBe(false);
+  await btn("확대").click();
+  await expect(figure).toHaveAttribute("style", /125%/);
+  await page.screenshot({ path: info.outputPath("reader.png") });
+  await btn("원문").click();
+  await expect(page.locator(".readerRaw")).toContainText("flowchart");
+  await btn("미리보기").click();
+  await btn("See guide").click();
+  await expect(page.getByRole("heading", { name: "Guide" })).toBeVisible();
+  await btn("Escape").click();
+  await expect(page.getByRole("alert")).toContainText("프로젝트 밖");
+  await btn("이전 위치").click();
+  await btn("design.mmd").click();
+  await expect(page.locator(".diagramIssue")).toBeVisible();
+  await expect(page.locator(".readerPane")).toContainText("bad syntax");
+});
+
+test("terminal tabs isolate projects, split two agents and keep running when hidden", async ({
+  page,
+}, info) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.evaluate(() => {
+    window.go.main.App.WriteTerminal = async (id, text) => {
+      document.body.dataset.key = id + text;
+    };
+  });
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("셸 새 탭").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await page.keyboard.press("w");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s1w");
+  await btn("Claude Code 새 탭").click();
+  await btn("Codex 새 탭").click();
+  await btn("분할 보기").click();
+  await expect(page.locator(".xterm-rows")).toHaveCount(2);
+  await expect(page.locator(".termPanes")).toContainText("Session s3");
+  await expect(page.locator(".termPanes")).toContainText("Session s2");
+  await expect(page.locator(".termFoot")).toContainText("에이전트 2");
+  await page.screenshot({ path: info.outputPath("terminal.png") });
+  await btn("대화로").click();
+  await expect(page.locator(".ptyHost")).toHaveCount(0);
+  await btn("새 프로젝트").click();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".termEmpty")).toContainText("Orbit");
+  await page.locator(".projectRow .pick").first().click();
+  await btn("터미널").click();
+  await expect(page.locator(".termStrip > span")).toHaveCount(3);
+  await btn("Codex 3 닫기").click();
+  await btn("취소").click();
+  await expect(page.locator(".termStrip > span")).toHaveCount(3);
+  await btn("Codex 3 닫기").click();
+  await btn("종료하고 닫기").click();
+  await expect(page.locator(".termStrip > span")).toHaveCount(2);
+});
+
+test("independent font controls match preview, recalculate composer, retain compact labels", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 840, height: 600 });
+  await btn("새 프로젝트").click();
+  const box = page.getByLabel("메시지", { exact: true });
+  await box.fill("Example text ".repeat(13));
+  const before = await box.evaluate((el) => el.clientHeight);
+  await btn("글꼴과 크기").click();
+  await expect(page.locator(".typeControl select")).toHaveCount(11);
+  await page.locator("#number-chat").fill("18");
+  await page.locator("#number-chat").press("Tab");
+  await expect(page.locator(".typeSample p")).toHaveCSS("font-size", "18px");
+  await page.locator("#size-composer").press("End");
+  await page.locator("#size-sidebar").press("End");
+  await page.locator("#spacing-composer").press("End");
+  await page.locator("#size-doc").press("End");
+  await btn("저장").click();
+  await expect(box).toHaveCSS("font-size", "24px");
+  await expect
+    .poll(() => box.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(before);
+  expect(
+    await page
+      .locator(".usageLine > span:first-child")
+      .evaluateAll((nodes) =>
+        nodes.every((n) => n.scrollWidth <= n.clientWidth + 1),
+      ),
+  ).toBe(true);
+  await btn("프로젝트 문서").click();
+  await btn("README.md").click();
+  await expect(page.locator(".readerText")).toHaveCSS("font-size", "26px");
+});
+
+test("attach role references and skills without affecting sibling agents", async ({
+  page,
+}, info) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("설정").click();
+  await btn("planner 지침 및 자료").click();
+  await btn("planner 추천 목록").click();
+  await btn("planner docs/plan.md 추가").click();
+  await page.getByLabel("planner 스킬 이름 또는 경로").fill("review-skill");
+  await btn("planner 스킬 추가").click();
+  await expect(btn("planner review-skill 제거")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("role.png") });
+  await page.getByText("워크플로 YAML", { exact: true }).click();
+  const value = parse(
+    await page.getByLabel("YAML", { exact: true }).inputValue(),
+  );
+  expect(value.agents.planner.skills).toEqual(["review-skill"]);
+  expect(value.agents.planner.context).toEqual(["docs/plan.md"]);
+  expect(value.agents.reviewer.skills).toBeUndefined();
+});
+
+test("pick files from a shared folder and unlink without detaching files", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("설정").click();
+  await btn("planner 지침 및 자료").click();
+  await btn("파일 추가").click();
+  await expect(btn("planner docs/plan.md 제거")).toBeVisible();
+  await btn("폴더 연결").click();
+  await btn("design").click();
+  await btn("SKILL.md").click();
+  await expect(
+    page.getByText("Review/SKILL.md", { exact: true }),
+  ).toBeVisible();
+  await btn("/Personal/Review 연결 해제").click();
+  await expect(btn("/Personal/Review")).toHaveCount(0);
+  await page.getByText("워크플로 YAML", { exact: true }).click();
+  const value = parse(
+    await page.getByLabel("YAML", { exact: true }).inputValue(),
+  );
+  expect(value.agents.planner.context).toEqual(["docs/plan.md"]);
+  expect(value.agents.planner.skills).toEqual([
+    "@ABCDEFGHIJKLMNOPQRSTUVWXYZ/SKILL.md",
+  ]);
+  expect(value.agents.reviewer.skills).toBeUndefined();
+});
+
+test("restoring a terminal never sends historical cursor reports to its process", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.evaluate(() => {
+    const data = "Ready\x1b[6n";
+    let sent = 0;
+    window.go.main.App.ReadTerminal = async (_, offset) => ({
+      data: offset ? "" : btoa(data),
+      offset: data.length,
+      exited: false,
+      truncated: false,
+    });
+    window.go.main.App.WriteTerminal = async () => {
+      document.body.dataset.replies = String(++sent);
+    };
+  });
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("셸 새 탭").click();
+  await expect(page.locator("body")).toHaveAttribute("data-replies", "1");
+  await expect(page.locator(".xterm-rows")).toContainText("Ready");
+  await btn("대화로").click();
+  await btn("터미널").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Ready");
+  await page.keyboard.press("w");
+  await expect(page.locator("body")).toHaveAttribute("data-replies", "2");
+});
+
+test("preview the review assignment, protect drafts and route local commands", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("리뷰만").click();
+  const hint = page.getByRole("button", { name: /reviewer 설정 열기/ });
+  await expect(hint).toContainText("Claude Code · opus · high · 자료 0개");
+  await hint.click();
+  await expect(btn("reviewer 지침 및 자료")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await btn("reviewer 추천 목록").click();
+  await btn("reviewer docs/plan.md 추가").click();
+  await btn("닫기").click();
+  await expect(btn("계속 편집")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(btn("저장하지 않고 닫기")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(btn("reviewer docs/plan.md 제거")).toBeVisible();
+  await btn("닫기").click();
+  await btn("저장하지 않고 닫기").click();
+  await expect(hint).toContainText("자료 0개");
+  await hint.click();
+  await btn("reviewer 추천 목록").click();
+  await btn("reviewer docs/plan.md 추가").click();
+  await btn("저장").click();
+  await expect(hint).toContainText("자료 1개");
+  const box = page.getByLabel("메시지", { exact: true });
+  await box.fill("/terminal");
+  await expect(page.locator(".dispatchHint")).toContainText(
+    "모델에 전송되지 않습니다",
+  );
+  await btn("터미널 열기").click();
+  await expect(page.locator(".termEmpty")).toBeVisible();
+  await expect(page.locator(".thread")).toHaveCount(0);
+});
+
+test("step access maps to CLI modes, preserves approvals and protects assistants", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("설정").click();
+  await btn("권한").click();
+  const mode = page.getByLabel("build implement 권한", { exact: true });
+  const approval = page.getByLabel("build implement 사전 승인", {
+    exact: true,
+  });
+  await expect(mode).toHaveValue("write");
+  await expect(page.getByText(/보조 · security \(read-only\)/)).toBeVisible();
+  await mode.selectOption("yolo");
+  await expect(approval).toBeChecked();
+  await expect(approval).toBeDisabled();
+  await expect(page.getByText(/dangerously-bypass-approvals/)).toBeVisible();
+  await page.getByLabel("build fix 권한", { exact: true }).selectOption("auto");
+  await page.getByLabel("build verify 사전 승인").check();
+  const group = page.locator(".stepTeam").nth(2);
+  await group.locator("summary").click();
+  await group.getByLabel("build review 보조 planner").check();
+  await group.getByLabel("build review 보조 assistant").check();
+  await group.getByLabel("build review 보조 tester").check();
+  await expect(group.getByLabel("build review 보조 fixer")).toBeDisabled();
+  await expect(
+    group.getByRole("option", { name: "planner", exact: true }),
+  ).toBeDisabled();
+  await btn("저장").click();
+  await page.getByLabel("메시지", { exact: true }).fill("Access preview");
+  await expect(page.locator(".dispatchHint")).toContainText("YOLO 단계 포함");
+  await btn("설정").click();
+  await btn("권한").click();
+  await expect(mode).toHaveValue("yolo");
+  await expect(page.getByLabel("build fix 권한", { exact: true })).toHaveValue(
+    "auto",
+  );
+  await expect(page.getByLabel("build verify 사전 승인")).toBeChecked();
+  await expect(page.getByText(/security \(read-only\).*planner/)).toBeVisible();
+  await mode.selectOption("read");
+  await expect(approval).not.toBeChecked();
+  await btn("워크플로 YAML").click();
+  await expect(page.getByLabel("YAML", { exact: true })).not.toHaveValue(
+    /permission: yolo/,
+  );
+});
+
+test("plugin management separates CLIs, supports cancellation and opens an interactive Chrome tab", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("플러그인과 Chrome").click();
+  await expect(page.getByText("openai-bundled")).toBeVisible();
+  await expect(btn("삭제")).toHaveCount(0);
+  await btn("Claude Code").click();
+  await btn("마켓플레이스").click();
+  await page.getByLabel("플러그인 검색").fill("second");
+  await expect(page.getByText("tools", { exact: true })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await btn("설치").click();
+  await expect(btn("설치")).toBeEnabled();
+  for (const action of ["설치", "비활성화", "활성화", "삭제"]) {
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toBe("second@tools");
+      await dialog.accept();
+    });
+    await btn(action).click();
+  }
+  await expect(btn("설치")).toBeEnabled();
+  await btn("Chrome 세션 열기").click();
+  await expect(btn("Claude Code · Chrome 1")).toBeVisible();
+  await expect(page.locator(".thread")).toHaveCount(0);
+  await btn("대화로").click();
+  await page.getByLabel("메시지", { exact: true }).fill("/plugins");
+  await btn("플러그인과 Chrome 열기").click();
+  await btn("Chrome 세션 열기").click();
+  await expect(btn("Codex · Chrome 2")).toBeVisible();
+});
+
+const fallbackGraph = [
+  "This Mermaid diagram doesn't fit the current terminal width.",
+  "flowchart LR",
+  '    subgraph Before["기존"]',
+  "        A[Start] --> B[Build] --> C[End]",
+  "    end",
+  "",
+  '    subgraph After["변경 후"]',
+  "        J[Start] --> D[Prepare] --> K[Build] --> E[Check] --> L[Publish] --> M[Report] --> N[End]",
+  "    end",
+  "",
+  "    A -->|Report| O[Monitor]",
+  "    J -->|Report| O",
+  "",
+  "    style D fill:#dcfce7,stroke:#16a34a",
+  "    style E fill:#dcfce7,stroke:#16a34a",
+  "    style O fill:#dbeafe,stroke:#2563eb",
+];
+test("terminal restores a wide Mermaid flowchart across soft wraps, ANSI colors and split reads", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 890, height: 690 });
+  await page.evaluate((lines) => {
+    const bytes = new TextEncoder().encode(
+      "\x1b[33m" + lines.join("\r\n") + "\x1b[0m\r\n\r\n› Next request",
+    );
+    window.go.main.App.ReadTerminal = async (_, offset) => {
+      const chunk = bytes.slice(offset, offset + 85);
+      return {
+        data: btoa(String.fromCharCode(...chunk)),
+        offset: offset + chunk.length,
+        exited: false,
+        truncated: false,
+      };
+    };
+  }, fallbackGraph);
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("Codex 새 탭").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Next request");
+  await btn("Mermaid 다이어그램 보기").click();
+  const diagram = page.locator(".diagramViewer img");
+  await expect(diagram).toBeVisible();
+  await expect
+    .poll(() => diagram.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  const svg = await diagram.evaluate((img: HTMLImageElement) =>
+    decodeURIComponent(img.src),
+  );
+  expect(svg).toContain("Monitor");
+  expect(svg).toContain("변경 후");
+  expect(svg).toContain("dcfce7");
+  await btn("확대").click();
+  await expect(btn("125%")).toBeVisible();
+  await btn("소스").click();
+  const code = page.locator(".diagramViewer .source");
+  await expect(code).toContainText("stroke:#2563eb");
+  await expect(code).not.toContainText("Next request");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".xterm-rows")).toContainText("Next request");
+});
+
+test("a terminal width fallback pasted into chat opens a full diagram without swallowing the next paragraph", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await page.evaluate((lines) => {
+    const snapshot = window.go.main.App.Snapshot;
+    window.go.main.App.Snapshot = async (id) => {
+      const result = JSON.parse(await snapshot(id));
+      if (result.threads[0]?.messages?.[1])
+        result.threads[0].messages[1].text =
+          lines.join("\n") + "\n\nNext paragraph.";
+      return JSON.stringify(result);
+    };
+  }, fallbackGraph);
+  await page.getByLabel("메시지", { exact: true }).fill("Visualize this");
+  await btn("보내기").click();
+  await expect(page.getByText("Next paragraph.")).toBeVisible();
+  await btn("다이어그램 전체 보기").click();
+  await expect(page.locator(".diagramViewer img")).toBeVisible();
+});
+
+test("a registered role can join the review and changing the implementation provider clears elevated access", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("설정").click();
+  await page.getByLabel("새 역할 ID").fill("developer");
+  await expect(btn("역할 추가")).toBeDisabled();
+  await page.getByLabel("새 역할 ID").fill("observer");
+  await page.getByLabel("새 역할 CLI").selectOption("claude");
+  await btn("역할 추가").click();
+  await expect(page.getByLabel("observer 담당", { exact: true })).toHaveValue(
+    "claude",
+  );
+  await btn("권한").click();
+  await page
+    .getByLabel("build implement 권한", { exact: true })
+    .selectOption("yolo");
+  await page.locator(".stepTeam").nth(2).locator("summary").click();
+  await page.getByLabel("build review 보조 observer").check();
+  await btn("에이전트").click();
+  await page
+    .getByLabel("developer 담당", { exact: true })
+    .selectOption("claude");
+  await btn("저장").click();
+  await btn("설정").click();
+  await btn("권한").click();
+  await expect(
+    page.getByLabel("build implement 권한", { exact: true }),
+  ).toHaveValue("write");
+  await expect(page.getByText(/observer \(plan\)/)).toBeVisible();
 });

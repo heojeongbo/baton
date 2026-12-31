@@ -3,27 +3,71 @@
   --mono: var(--code-font, "SFMono-Regular", ui-monospace, Menlo, monospace);
   font-size: var(--ui-size, 13px);
 }
+.sidebar,
+.sampleProject {
+  font-family: var(--sidebar-font);
+  font-size: var(--sidebar-size);
+}
+.landing h1,
+.typeSample strong {
+  font-family: var(--title-font);
+  font-size: var(--title-size);
+}
+.heading strong:not(.wordmark) {
+  font-family: var(--title-font);
+  font-size: calc(var(--title-size) * 0.57);
+}
 .feed,
-.composer textarea,
 .typeSample p {
-  font-family: var(--chat-font, var(--sans));
-  font-size: var(--chat-size, 14px);
+  font-family: var(--chat-font);
+  font-size: var(--chat-size);
+  line-height: var(--chat-line);
 }
 .feed header {
   font-family: var(--sans);
 }
-.composer textarea {
-  font-size: calc(var(--chat-size, 14px) + 1px);
+.composer textarea,
+.sampleInput {
+  font-family: var(--composer-font);
+  font-size: var(--composer-size);
+  line-height: var(--composer-line);
+}
+.inspector,
+.sampleActivity {
+  font-family: var(--inspector-font);
+  font-size: var(--inspector-size);
+}
+.readerText,
+.mdPreview,
+.sampleDoc {
+  font-family: var(--doc-font);
+  font-size: var(--doc-size);
+  line-height: var(--doc-line);
 }
 .patch,
 .source,
 .yaml textarea,
 .settings .mdEdit,
+.readerRaw,
 .handoff,
 .typeSample code,
 .prose :not(pre) > code {
   font-family: var(--mono);
-  font-size: var(--code-size, 12px);
+  font-size: var(--code-size);
+  line-height: var(--code-line);
+}
+.usageLine,
+.meta,
+.usage,
+small,
+kbd,
+.dock > small,
+.capacity small,
+.roster small,
+.workspaceForm small,
+.identity small {
+  font-size: var(--label-size);
+  font-family: var(--label-font);
 }
 .identity {
   min-width: 0;
@@ -31,12 +75,26 @@
 .identity > span,
 .identity small {
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.identity small {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sideFooter {
   gap: 2px;
+}
+@media (max-width: 1160px) {
+  .identity small {
+    display: none;
+  }
+  .identity {
+    gap: 6px;
+    padding-inline: 3px;
+  }
+  .identity img {
+    width: 30px;
+    height: 30px;
+  }
 }
 .usageButton {
   border-top: 1px solid var(--line);
@@ -74,15 +132,28 @@
   color: var(--dim);
 }
 .usageLine {
-  font-size: 0.9rem;
   justify-content: space-between;
   color: var(--dim);
 }
 .usageLine > span:first-child {
-  flex: 0 1 40%;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 1160px) {
+  .usageLine {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .usageLine .meter {
+    grid-area: 2/1/3/-1;
+  }
+  .usageLine > span:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .usageLine b {
   font-weight: 500;
@@ -109,8 +180,7 @@
 .meter.low span {
   background: var(--bad);
 }
-.capacity p,
-.appearance p {
+.capacity p {
   margin: 0;
   color: var(--dim);
   font-size: 0.95rem;
@@ -149,7 +219,6 @@
 .capacity small {
   display: block;
   color: var(--dim);
-  font-size: 0.88rem;
 }
 .capacity details {
   border-top: 1px solid var(--line);
@@ -203,51 +272,143 @@
   color: var(--dim);
   font-weight: 500;
 }
-.typePresets {
+dialog.wide:has(.appearance) {
+  width: min(938px, 95vw);
+}
+.appearance {
+  display: grid;
+  grid-template-columns: minmax(242px, 1fr) minmax(0, 2fr);
+  min-height: 0;
+}
+.typeGuide,
+.typeControls {
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px;
+}
+.typeGuide {
   background: var(--sub);
-  border-radius: 15px;
-  padding: 4px;
+  border-right: 1px solid var(--line);
+}
+.typePresets {
+  background: var(--selected);
+  border-radius: 13px;
+  padding: 3px;
   gap: 3px;
 }
 .typePresets button {
   flex: 1;
+  gap: 4px;
+  font-size: min(0.94rem, 13px);
+  padding: 7px 4px;
 }
 .typePresets [aria-pressed="true"] {
   background: var(--bg);
   box-shadow: 0 1px 4px #0002;
 }
 .typeSample {
-  margin: 16px 0;
-  padding: 16px 18px;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  margin: 15px 0;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 15px;
+  background: var(--bg);
+}
+.typeSample > * {
+  min-width: 0;
+}
+.sampleProject,
+.sampleDoc {
+  color: var(--dim);
+}
+.sampleActivity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sampleActivity time {
+  font-family: var(--display);
+  font-size: var(--accent-size);
 }
 .typeSample p {
-  color: var(--ink);
-  margin: 7px 0;
+  margin: 0;
 }
 .typeSample code {
+  background: var(--sub);
+  border-radius: 8px;
+  padding: 8px;
   color: var(--blue);
+}
+.sampleTerminal {
+  font-family: var(--terminal-font);
+  font-size: var(--terminal-size);
+  line-height: var(--terminal-line);
+}
+.sampleInput {
+  padding: 7px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  color: var(--dim);
+}
+.typeGuide small {
+  display: block;
+  line-height: 1.55;
+}
+.typeControls {
+  padding-block: 10px;
 }
 .typeControl {
   display: grid;
-  grid-template-columns: 1.1fr 1.8fr minmax(50px, 1fr) 40px;
+  grid-template-columns:
+    minmax(90px, 1fr) minmax(152px, 1.8fr) minmax(64px, 1fr)
+    78px;
   align-items: center;
-  gap: 10px;
-  margin-top: 15px;
+  gap: 6px 12px;
+  padding: 9px 0;
 }
-.typeControl input {
+.typeControl + .typeControl {
+  border-top: 1px solid var(--line);
+}
+.typeControl label {
+  font-weight: 520;
+}
+.typeControl input[type="range"] {
   width: 100%;
+  margin: 0;
   accent-color: var(--ink);
   padding: 0;
 }
 .typeControl select {
+  font-size: min(0.94rem, 16px);
+  padding: 6px;
+  width: 100%;
+}
+.sizeInput {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+}
+.sizeInput input {
+  width: 100%;
+  padding: 6px 4px;
+  text-align: center;
+}
+.sizeInput span,
+.typeControl output,
+.typeControl .spacingLabel {
+  font-size: min(0.94rem, 14px);
+  color: var(--dim);
+}
+.typeControl .spacingLabel {
+  grid-column: 2;
+  text-align: right;
 }
 .typeControl output {
-  text-align: right;
-  font-size: 0.9rem;
-  color: var(--dim);
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .appearanceFoot {
@@ -258,19 +419,52 @@
   border-top: 1px solid var(--line);
   flex-shrink: 0;
 }
-.typeControl input[type="range"] {
-  margin: 0;
+.appearanceFoot [role="alert"] {
+  color: var(--bad);
 }
-@media (max-height: 660px) {
-  .appearance {
-    padding-block: 12px;
+@media (max-width: 960px), (max-height: 660px) {
+  .typeGuide {
+    padding: 14px;
   }
   .typeSample {
-    margin-block: 10px;
-    padding: 10px 14px;
+    gap: 6px;
+    padding: 12px;
+    margin: 12px 0;
+  }
+  .typeControls {
+    padding: 6px 16px;
   }
   .typeControl {
-    margin-top: 10px;
+    padding: 7px 0;
+    column-gap: 8px;
+  }
+}
+@media (max-width: 760px) {
+  .appearance {
+    display: block;
+    overflow: auto;
+  }
+  .typeGuide,
+  .typeControls {
+    overflow: visible;
+  }
+  .typeControl {
+    grid-template-columns: 1fr 78px;
+  }
+  .typeControl select {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .typeControl .spacingLabel {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+  .sizeInput {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .typeControl input[type="range"]:first-of-type {
+    grid-column: 1/-1;
   }
 }
 .modelWarning {
@@ -278,8 +472,17 @@
   color: var(--warn);
 }
 .timelineHeader {
-  flex-wrap: wrap;
   padding: 12px 2px 7px;
+  gap: 7px;
+}
+.timelineHeader > span {
+  flex-shrink: 0;
+}
+.timelineHeader > small {
+  overflow-wrap: anywhere;
+}
+.timelineHeader .icon {
+  flex-shrink: 0;
 }
 .timelineTools {
   padding: 4px 0 12px;
@@ -305,7 +508,7 @@
   text-align: left;
   padding: 8px;
   white-space: normal;
-  font-size: 0.94rem;
+  font-size: var(--inspector-size);
 }
 .subRoster span {
   flex: 1;

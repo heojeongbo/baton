@@ -2,9 +2,9 @@
 
 # Baton
 
-Baton coordinates Claude Code and Codex across projects. Give it a task, follow the plan, inspect each review and check the resulting diff. Choose a model, reasoning effort and approval policy for each role. Use the macOS app or the standalone CLI with the same workflow files.
+Baton coordinates Claude Code and Codex across projects. Give it a task, follow the plan, inspect each review and check the resulting diff. Choose a model and reasoning effort for each role and set permissions for each step. Use the macOS app or the standalone CLI with the same workflow files.
 
-[Terminal guide](docs/cli.md) · [Default workflow](workflows/default.yaml) · [Git rules](docs/git-rules.md) · [Provider guide](docs/providers.md) · [Product comparison](docs/features.md) · [MIT](LICENSE)
+[Workspaces and agent files](docs/workspaces.md) · [Terminal guide](docs/cli.md) · [Default workflow](workflows/default.yaml) · [Git rules](docs/git-rules.md) · [Provider guide](docs/providers.md) · [Product comparison](docs/features.md) · [MIT](LICENSE)
 
 ![A sample project with a running security reviewer, usage in the sidebar and the current stage in the inspector](docs/images/running-en.png)
 
@@ -39,15 +39,25 @@ For an interactive session, run `baton` or `baton --tmux` in your project. See t
 
 1. Select the plus button in the sidebar and choose a trusted project directory. Adding a folder does not start a model turn.
 2. Open project settings at the top right. Assign providers and effort by role. Leave a model blank to use the CLI default. Enter a model ID directly or use a suggestion.
-3. Pick **Plan** for a read-only proposal, **Review** to examine existing changes, **Ask** for a read-only question, or **Build** for the full workflow. Build can change files.
+3. Pick **Plan** for a read-only proposal, **Review** to examine existing changes, **Ask** for a read-only question, or **Build** for the full workflow. Build can change files. As you type, check the first role, model, effort and attached guidance above the send controls. Select the preview to edit that role. Recognized local commands have a separate label.
 4. Open the progress panel to see the current step, elapsed time, provider, effort, activity and reports. Select a subagent to jump to its result. A parent waiting for parallel assistants has not yet started its own model call.
 5. Review the changes panel. It includes edits that predate the run. Open a file, choose the enlarged diff and select a line number to prepare a review question. Check and send the draft yourself.
 
 ![Selecting a line in an expanded diff and preparing a review request](docs/images/code-en.png)
 
+### Projects, documents and interactive agents
+
+Group registered projects by parent directory or organize them in custom folders. Use **⌘O** to read project Markdown, diagrams and configuration files. Open **⌘J** to run multiple interactive shells, Codex and Claude Code tabs side by side. Direct terminals run independently of workflow approvals and locks. Use separate worktrees when editing in parallel.
+
+Use **Agents** in project settings to add a role. In **Permissions**, expand a step to assign its owner and up to four read-only assistants. Check the requested CLI mode before changing access. See [permissions and approvals](docs/providers.md#step-permissions).
+
+Open **Plugins and Chrome** in the sidebar or type `/plugins` to browse the installed CLIs' catalogs. Changes to plugins can affect other projects. [Chrome sessions](docs/workspaces.md#plugins-and-chrome) run in interactive tabs. When a terminal prints Mermaid source because a diagram is too wide, choose **View Mermaid diagram** to inspect it outside the terminal.
+
+Open the paperclip on a workflow role to attach one or more Markdown files or skills. Connect a directory once and choose individual files for each role. See the [workspace guide](docs/workspaces.md) for the file picker, limits, privacy and YAML examples.
+
 ### Pause, review and hand off
 
-A question during a run waits until the current step finishes. Baton answers in read-only mode and pauses before the next step, if any. Resume with additional guidance or stop the process group. Stopping preserves edits already written to disk.
+A question during a run waits until the current step finishes. Baton answers in read-only mode and pauses before the next step, if any. While paused, Enter sends a read-only question. Use the resume button to approve the next step with optional instructions or stop the process group. Stopping preserves edits already written to disk.
 
 The handoff button combines the latest request, recent stage reports and current changed paths. Long sections are clipped. Copy the Markdown or choose the next workflow to prepare a new conversation. Inspect the draft before sending. Baton does not copy an entire terminal session or repository into the draft.
 
@@ -56,8 +66,9 @@ The handoff button combines the latest request, recent stage reports and current
 | ⌘N / ⌘K | New conversation / search history |
 | ⌘B / ⌘, | Toggle the sidebar / open settings |
 | ⌘U / ⌘⇧U | Run overview / usage and limits |
+| ⌘O / ⌘J | Open documents / toggle terminals |
 | Enter / Shift + Enter | Send / insert a newline |
-| `/help`, `/status`, `/usage`, `/settings`, `/font` | Local desktop commands in the composer |
+| `/help`, `/status`, `/usage`, `/settings`, `/font`, `/docs`, `/terminal`, `/plugins` | Local desktop commands in the composer |
 
 The overview lists paused, blocked and failed runs first. Filter by project, branch, conversation, active model, stage or role. Scroll fades indicate additional content. Older messages load in groups of 24. The down arrow returns to the latest message.
 
@@ -76,7 +87,7 @@ The table groups reported input and output tokens for the selected conversation�
 
 ### Fonts and accessibility
 
-Open the **T** button at the bottom of the sidebar or type `/font`. Preview a mixed preset or apply Geist Pixel to the entire interface, conversation and code. Choose each family and size independently. Korean glyphs fall back to Pretendard where necessary. Save to persist the preferences in the local WebView, or cancel to restore the previous appearance. The settings apply across projects on this Mac.
+Open the **T** button at the bottom of the sidebar or type `/font`. Preview a mixed preset or apply Geist Pixel to the entire interface, conversation and code. Choose independent families and sizes for the interface, sidebar, titles, messages, composer, code, terminal, documents, inspector, labels and accents. Adjust line spacing for messages, the composer, code, documents and the terminal. Korean glyphs fall back to Pretendard where necessary. Save to persist the preferences in the local WebView, or cancel to restore the previous appearance. The settings apply across projects on this Mac.
 
 ### Menu bar and notifications
 
@@ -84,7 +95,7 @@ The puppy icon summarizes active runs, stages, live assistants (`↳`) and pause
 
 Enable notifications in the menu and allow them in macOS. Alerts cover completion, failure, blocked work and approval requests. They omit prompts and filenames. If alerts are missing, check Notifications in System Settings and Focus mode.
 
-Closing the window hides it and keeps desktop jobs alive. Reopen it from the menu bar. Quitting with ⌘Q stops desktop jobs. On restart Baton restores history without rerunning interrupted tasks. Independent terminal sessions do not appear in the desktop roster or menu.
+Closing the window hides it and keeps desktop jobs alive. Reopen it from the menu bar. Quitting with ⌘Q stops desktop jobs. On restart Baton restores history without rerunning interrupted tasks. App-managed terminals appear in the menu with their own count. Standalone CLI sessions are independent.
 
 ## Parallel development with Git worktrees
 
@@ -117,10 +128,12 @@ Roles shared between steps share their configuration. Add a separate role for a 
 | `version`, `timeout_seconds` | Schema version 1 and a per-call timeout from 1 to 14,400 seconds. |
 | `context`, `instructions` | Up to 16 project-relative Markdown or text files, each at most 64 KiB, plus common instructions. |
 | `agents`, `chat` | Named roles with a registered provider and optional model, effort and instructions. The chat role handles read-only questions. |
+| `agents.<role>.context`, `agents.<role>.skills` | [Role-specific Markdown and skill files](docs/workspaces.md#attach-guidance-to-a-role), up to eight per role. |
 | `workflows` | One to 32 workflows with unique IDs. The first is the default. `chat` is reserved. |
 | `shortcut` | A prompt attached to a workflow button. Review or edit it before sending. |
 | `steps` | One to 24 ordered steps with an ID, name, agent and prompt. Default access is `read`. Use `write` for edits or tests that need it. Each step may override the timeout. |
-| `approval` | Pause before that step until the user approves. |
+| `permission` | Omit for standard access. Write steps can request `auto` or `yolo` where supported. [See the risks and CLI flags](docs/providers.md#step-permissions). |
+| `approval` | Pause before that step until the user approves. YOLO always requires this checkpoint. |
 | `assistants` | Up to four read-only roles in parallel. Their results go to the owner in declaration order. |
 | `checks` | Optional local checks after the primary agent reports success. |
 | `repair` | Run the repair step on a `fix` verdict and restart from `restart_at`, without skipping a failed gate. The configured limit is 1 to 10 attempts. The default is two. |
@@ -170,10 +183,12 @@ Drafts can use `{type}`, `{title}`, `{branch}`, `{summary}`, `{checks}` and `{fi
 
 - Run only trusted projects. Requests, recent context and relevant source files can reach the selected CLI services. Each step gets up to 12 recent messages. Keep secrets out of prompts, settings and logs. Redaction is best effort.
 - Local history is plaintext in `~/.config/baton/state.json` and `history/<id>/`. New files use mode 0600. The Claude limit cache contains numeric windows and fixed labels, not raw status line input. Baton does not read provider credential files.
-- Codex uses read-only or workspace-write. Claude Code uses plan mode with restricted tools for read-only steps and acceptEdits for write steps. Consider the CLI’s own access, local settings and hooks. These modes do not create a VM.
+- By default, Codex uses read-only or workspace-write. Claude Code uses plan mode with restricted tools for read-only steps and acceptEdits for write steps. Consider the CLI’s own access, local settings and hooks. These modes do not create a VM.
 - Git changes are loaded on demand, up to 100 files and 512 KiB per file. Large, binary and sensitive files may be omitted. Very large patches use plain text to reduce rendering cost.
 
 ## Develop and test
+
+The [agent guide](AGENTS.md) maps changes to source files and tests. [Claude Code](CLAUDE.md) imports the same guide. See [what an agent receives](docs/workspaces.md#what-an-agent-receives) for the workflow handoff.
 
 ```sh
 make build

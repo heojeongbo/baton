@@ -9,8 +9,10 @@ import {
 } from "react";
 import {
   Type,
+  Puzzle,
   PanelLeft,
-  Plus,
+  BookOpen,
+  SquareTerminal,
   Folder,
   FolderPlus,
   SquarePen,
@@ -47,11 +49,26 @@ import { Feed } from "./feed";
 import { Modal, StatusIcon } from "./ui";
 import { Inspector, type Panel } from "./inspector";
 import { scrollEdges } from "./scroll-edges";
+import { ProjectGroups } from "./groups";
+import { TerminalDock, useTerminals } from "./terminals";
+import "./reader.css";
+const Plugins = lazy(() => import("./plugins"));
+const Documents = lazy(() => import("./documents"));
 const ConfigEditor = lazy(() =>
   import("./settings").then((m) => ({ default: m.ConfigEditor })),
 );
 
 type View = { project: string; thread: string };
+const localActions = new Map([
+  ["/terminal", "터미널 열기"],
+  ["/docs", "프로젝트 문서 열기"],
+  ["/usage", "사용량과 한도 열기"],
+  ["/plugins", "플러그인과 Chrome 열기"],
+  ["/status", "실행 현황 열기"],
+  ["/settings", "설정 열기"],
+  ["/font", "글꼴과 크기 열기"],
+  ["/help", "사용 방법 열기"],
+]);
 const empty: View = { project: "", thread: "" };
 const icon = "/puppy.png";
 const newKey = (v: View) => v.project + "/" + v.thread;
@@ -176,10 +193,23 @@ export function App() {
   const appearance = useAppearance();
   const [state, setState] = useState<State>();
   const [view, setView] = useState(initialView);
+  const selectedView = useRef(view);
+  const editRevision = useRef(0);
+  function selectView(next: View) {
+    selectedView.current = next;
+    setView(next);
+  }
   const [side, setSide] = useState(true);
   const [panel, setPanel] = useState<Panel>();
+  const [selectedRole, selectRole] = useState<string>();
   const [modal, setModal] = useState<
-    "search" | "settings" | "defaults" | "help" | "usage"
+    | "search"
+    | "settings"
+    | "defaults"
+    | "help"
+    | "usage"
+    | "documents"
+    | "plugins"
   >();
   const [tree, setTree] = useState<Project>();
   const [remove, setRemove] = useState<Project>();
@@ -216,6 +246,7 @@ export function App() {
   const [pending, setPending] = useState(false);
   const [defaults, setDefaults] = useState<Settings>();
   useEffect(() => {
+    if (modal !== "settings") selectRole(undefined);
     if (modal !== "defaults") return;
     let active = true;
     api()
@@ -279,13 +310,21 @@ export function App() {
   const project =
     state?.projects.find((p) => p.id === view.project) ?? state?.projects[0];
   const pid = project?.id ?? "";
+  const terminals = useTerminals(pid);
+  const terminalActive = terminals.shown && !!pid;
+  const visiblePanel = terminalActive ? undefined : panel;
   const thread = state?.threads.find(
     (t) => t.id === view.thread && t.project === pid,
   );
   const key = newKey({ project: pid, thread: thread?.id ?? "" });
   const draft = drafts[key] || "";
-  const setDraft = (text: string) =>
+  function setDraft(text: string) {
+    editRevision.current++;
     setDrafts((prev) => ({ ...prev, [key]: text }));
+  }
+  function clearSentDraft() {
+    setDrafts((prev) => (prev[key] === draft ? { ...prev, [key]: "" } : prev));
+  }
   const config = settings?.id === pid ? settings?.value.config : undefined;
   const flows = Array.isArray(config?.workflows) ? config.workflows : [];
   const selection = choices[key] ?? thread?.workflow;
@@ -356,15 +395,26 @@ export function App() {
   }, [view, state !== undefined]);
   useEffect(() => {
     const element = input.current;
-    if (element) {
+    if (!element || terminalActive) return;
+    const measure = () => {
       element.style.height = "auto";
       element.style.height = Math.min(172, element.scrollHeight) + "px";
-    }
-  }, [draft, key]);
+    };
+    measure();
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width !== element.clientWidth) {
+        width = element.clientWidth;
+        measure();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [draft, key, appearance.view.composer, terminalActive]);
   useEffect(() => {
     pinned.current = true;
     input.current?.focus();
-  }, [key]);
+  }, [key, terminalActive]);
   useEffect(() => {
     if (pinned.current)
       list.current?.scrollTo({ top: list.current.scrollHeight });
@@ -379,6 +429,16 @@ export function App() {
         if (!document.querySelector("dialog[open]")) setPanel(undefined);
       }
       if (!e.metaKey || document.querySelector("dialog[open]")) return;
+      if (pid && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        setModal("documents");
+        return;
+      }
+      if (pid && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        terminals.show((v) => !v);
+        return;
+      }
       if (e.key.toLowerCase() === "u" && e.shiftKey) {
         e.preventDefault();
         setModal("usage");
@@ -415,12 +475,18 @@ export function App() {
   useEffect(
     () =>
       window.runtime?.EventsOn("baton:open", (project, thread) => {
-        if (!document.querySelector("dialog[open]")) go({ project, thread });
+        if (document.querySelector("dialog[open]")) return;
+        if (thread.startsWith("terminal/")) {
+          go({ project, thread: "" });
+          terminals.pick(thread.slice("terminal/".length), project);
+          terminals.show(true);
+        } else go({ project, thread });
       }),
     [],
   );
   function go(v: View) {
-    setView(v);
+    terminals.show(false);
+    selectView(v);
     setError("");
     setModal(undefined);
     setMenu(undefined);
@@ -434,8 +500,9 @@ export function App() {
       const id = await api().ChooseProject();
       if (!id) return;
       await refresh();
-      if (!view.thread && draft)
-        setDrafts((prev) => ({ ...prev, [id + "/"]: draft }));
+      if (!pid && draft) {
+        setDrafts((prev) => ({ ...prev, [key]: "", [id + "/"]: draft }));
+      }
       go({ project: id, thread: "" });
     } catch (e) {
       setError(errorText(e));
@@ -447,8 +514,8 @@ export function App() {
     setError("");
     try {
       await api().Control(thread.id, kind, text);
-      if (text) setDraft("");
-      await refresh();
+      if (text) clearSentDraft();
+      await refresh(selectedView.current.thread);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -456,6 +523,7 @@ export function App() {
     }
   }
   function pick(id: string) {
+    editRevision.current++;
     setChoices((p) => ({ ...p, [key]: id }));
     setMenu(undefined);
     input.current?.focus();
@@ -470,18 +538,25 @@ export function App() {
     setChoices((prev) => ({ ...prev, [target]: flow }));
     go(next);
   }
-  async function send() {
-    if (pending || (!draft.trim() && !paused && pid)) return;
-    if (!pid) {
-      await add();
-      return;
-    }
-    if (
-      ["/usage", "/help", "/status", "/settings", "/font"].includes(
-        draft.trim(),
-      )
-    ) {
-      switch (draft.trim()) {
+  async function send(intent: "message" | "approve" = "message") {
+    const text = draft.trim();
+    if (pending || thread?.status === "stopping") return;
+    if (!text && intent !== "approve") return;
+    if (text.startsWith("/")) {
+      setError("");
+      switch (text) {
+        case "/docs":
+        case "/terminal":
+          if (!pid) {
+            setError("먼저 프로젝트를 선택하세요.");
+            return;
+          }
+          if (text === "/docs") setModal("documents");
+          else terminals.show(true);
+          break;
+        case "/plugins":
+          setModal("plugins");
+          break;
         case "/usage":
           setModal("usage");
           break;
@@ -489,19 +564,29 @@ export function App() {
           setOverview(true);
           break;
         case "/settings":
-          setModal("settings");
+          setModal(pid ? "settings" : "defaults");
           break;
         case "/font":
           appearance.open();
           break;
-        default:
+        case "/help":
           setModal("help");
+          break;
+        default:
+          setError(
+            "알 수 없는 명령입니다. /help로 사용 가능한 명령을 확인하세요.",
+          );
+          return;
       }
       setDraft("");
       return;
     }
+    if (!pid) {
+      await add();
+      return;
+    }
     if (active) {
-      await action(paused ? "resume" : "ask", draft);
+      await action(paused && intent === "approve" ? "resume" : "ask", draft);
       return;
     }
     if (!chosen && workflow !== "chat") {
@@ -512,13 +597,18 @@ export function App() {
     setError("");
     setMenu(undefined);
     try {
+      const revision = editRevision.current;
       const id = await api().Start(pid, thread?.id || "", workflow, draft);
-      setDraft("");
-      await refresh(id);
+      clearSentDraft();
+      // A slow launch must not take over a different chat or hide a new draft.
+      const stillHere = () =>
+        selectedView.current === view && editRevision.current === revision;
+      await refresh(stillHere() ? id : selectedView.current.thread);
+      if (!stillHere()) return;
       const next = { project: pid, thread: id };
       setChoices((p) => ({ ...p, [newKey(next)]: workflow }));
       pinned.current = true;
-      setView(next);
+      selectView(next);
       if (workflow !== "chat") setPanel("activity");
     } catch (e) {
       setError(errorText(e));
@@ -526,7 +616,10 @@ export function App() {
       setPending(false);
     }
   }
-  const toggle = (p: Panel) => setPanel(panel === p ? undefined : p);
+  const toggle = (p: Panel) => {
+    terminals.show(false);
+    setPanel(visiblePanel === p ? undefined : p);
+  };
   function flowButton(w: Pick<Workflow, "id" | "name" | "steps">) {
     return (
       <button key={w.id} onClick={() => pick(w.id)}>
@@ -543,6 +636,50 @@ export function App() {
     );
   }
   const current = thread?.activities.filter((a) => !a.parent).at(-1);
+  const command = localActions.get(draft.trim());
+  const slash = draft.trimStart().startsWith("/");
+  const role = workflow === "chat" ? config?.chat : chosen?.steps?.[0]?.agent;
+  const owner = role ? config?.agents?.[role] : undefined;
+  const initialStep = chosen?.steps?.[0];
+  const access =
+    initialStep?.access === "write"
+      ? initialStep.permission || "write"
+      : "read";
+  const modes = owner && state?.catalog?.[owner.provider]?.modes;
+  const elevated =
+    chosen &&
+    [...chosen.steps, ...(chosen.repair ? [chosen.repair.step] : [])].some(
+      (s) => s.permission === "yolo",
+    );
+  const yoloGate = paused && thread?.reason?.startsWith("YOLO ·");
+  const roleSummary = owner
+    ? [
+        ...(chosen && chosen.steps.length > 1
+          ? [chosen.steps[0].name + "부터 " + chosen.steps.length + "단계"]
+          : []),
+        ...(elevated ? ["YOLO 단계 포함 · 실행 전 승인"] : []),
+        state?.catalog?.[owner.provider]?.name ?? owner.provider,
+        owner.model || "기본 모델",
+        owner.effort || "기본 강도",
+        "자료 " +
+          ((owner.skills?.length ?? 0) + (owner.context?.length ?? 0)) +
+          "개",
+        access === "yolo"
+          ? "YOLO"
+          : modes?.[access] || (access === "read" ? "읽기 전용" : "편집 허용"),
+      ].join(" · ")
+    : "";
+  const sendLabel =
+    command ??
+    (slash
+      ? "명령 확인"
+      : paused
+        ? yoloGate
+          ? "YOLO 승인"
+          : "승인하고 계속"
+        : active
+          ? "질문 보내기"
+          : "보내기");
   const composer = (
     <div className="composeWrap">
       {thread?.reason && (
@@ -578,12 +715,12 @@ export function App() {
               {thread?.pause_requested ? "대기 해제" : "일시정지"}
             </button>
           )}
-          {paused && (
+          {paused && !slash && (
             <button
               className="ask"
               disabled={!draft.trim() || pending}
               title="계속하기 전에 읽기 전용으로 질문합니다"
-              onClick={() => void action("ask", draft)}
+              onClick={() => void send()}
             >
               <MessageCircle size={14} />
               질문하기
@@ -604,9 +741,9 @@ export function App() {
           aria-label="메시지"
           placeholder={
             !pid
-              ? "프로젝트를 추가하고 작업을 시작하세요"
+              ? "요청을 입력하거나 /help로 사용법을 확인하세요"
               : paused
-                ? "추가 지시를 입력하거나 바로 계속하세요"
+                ? "Enter로 질문하거나 계속 버튼으로 승인하세요"
                 : active
                   ? "진행 중인 작업에 대해 질문하세요"
                   : workflow === "chat"
@@ -625,6 +762,33 @@ export function App() {
             }
           }}
         />
+        {slash ? (
+          <div role="status" className="dispatchHint">
+            {command ? command + " · 로컬 명령" : "알 수 없는 명령 · /help"} ·
+            모델에 전송되지 않습니다
+          </div>
+        ) : (
+          !!draft.trim() &&
+          !active &&
+          role &&
+          roleSummary && (
+            <button
+              type="button"
+              className="dispatchHint"
+              title={roleSummary}
+              aria-label={role + " 설정 열기 · " + roleSummary}
+              onClick={(e) => {
+                e.stopPropagation();
+                selectRole(role);
+                setModal("settings");
+              }}
+            >
+              <Settings2 size={13} />
+              <span>{roleSummary}</span>
+              <ChevronRight size={13} />
+            </button>
+          )
+        )}
         <div className="composeBar">
           <div className="anchor">
             <button
@@ -693,22 +857,25 @@ export function App() {
             )}
           </div>
           <button
-            className={"send " + (paused ? "resume" : "")}
-            aria-label={
-              paused ? "승인하고 계속" : active ? "질문 보내기" : "보내기"
+            className={"send " + (paused && !slash ? "resume" : "")}
+            style={
+              yoloGate && !slash
+                ? { background: "var(--bad)", color: "#fff" }
+                : undefined
             }
-            title={paused ? "승인하고 계속" : "보내기"}
+            aria-label={sendLabel}
+            title={sendLabel}
             disabled={
               pending ||
-              (!!pid && !draft.trim() && !paused) ||
+              (!draft.trim() && !paused) ||
               thread?.status === "stopping"
             }
-            onClick={() => void send()}
+            onClick={() => void send(paused ? "approve" : "message")}
           >
-            {paused ? (
+            {paused && !slash ? (
               <>
                 <Play fill="currentColor" size={13} />
-                계속
+                {yoloGate ? "YOLO 승인" : "계속"}
               </>
             ) : (
               <ArrowUp size={20} strokeWidth={2.6} />
@@ -726,13 +893,7 @@ export function App() {
       <div className="landing">
         <img className="puppy" src={icon} alt="Baton" />
         <h1>{pid ? "무엇을 만들까요?" : "어디에서 시작할까요?"}</h1>
-        {pid ? (
-          composer
-        ) : (
-          <p className="startHint">
-            작업할 폴더를 연결하면 프로젝트별로 대화와 설정을 관리할 수 있어요.
-          </p>
-        )}
+        {composer}
         {!pid ? (
           <button className="primary introAdd" onClick={() => void add()}>
             <FolderPlus size={17} />
@@ -804,7 +965,7 @@ export function App() {
           {composer}
           <small>
             {paused
-              ? "질문하기로 먼저 확인하거나, 계속을 눌러 추가 지시와 함께 승인하세요."
+              ? "Enter는 질문만 보냅니다. 추가 지시와 함께 승인하려면 계속을 누르세요."
               : active
                 ? "질문을 보내면 현재 단계가 끝난 뒤 답하고 다음 단계를 기다립니다."
                 : "Enter로 보내기 · Shift + Enter로 줄바꿈"}
@@ -816,7 +977,9 @@ export function App() {
     <CatalogRoot catalog={state?.catalog}>
       <div
         className={
-          "shell " + (side ? "" : "collapsed ") + (panel ? "withInspector" : "")
+          "shell " +
+          (side ? "" : "collapsed ") +
+          (visiblePanel ? "withInspector" : "")
         }
       >
         {menu && <div className="dismiss" onClick={() => setMenu(undefined)} />}
@@ -853,38 +1016,35 @@ export function App() {
                 )}
               </button>
             </nav>
-            <div className="sectionTitle">
-              프로젝트
-              <button
-                className="icon mini"
-                aria-label="새 프로젝트"
-                title="프로젝트 추가"
-                onClick={() => void add()}
-              >
-                <Plus size={17} />
-              </button>
-            </div>
-            <div className="projects" ref={scrollEdges}>
-              {!state?.projects.length && (
-                <button className="addFolder" onClick={() => void add()}>
-                  <FolderPlus size={17} />
-                  프로젝트 추가
-                </button>
-              )}
-              {state?.projects.map((p) => (
-                <SidebarProject
-                  key={p.id}
-                  project={p}
-                  view={{ project: pid, thread: thread?.id || "" }}
-                  threads={sorted(
-                    state.threads.filter((t) => t.project === p.id),
-                  )}
-                  go={go}
-                  remove={() => setRemove(p)}
-                  create={() => setTree(p)}
-                />
-              ))}
-            </div>
+            {state && (
+              <ProjectGroups
+                projects={state.projects}
+                selected={pid}
+                threads={state.threads}
+                add={() => void add()}
+                renderProject={(p) => (
+                  <SidebarProject
+                    key={p.id}
+                    project={p}
+                    view={{ project: pid, thread: thread?.id || "" }}
+                    threads={sorted(
+                      state.threads.filter((t) => t.project === p.id),
+                    )}
+                    go={go}
+                    remove={() => setRemove(p)}
+                    create={() => setTree(p)}
+                  />
+                )}
+              />
+            )}
+            <button
+              className="pluginLauncher"
+              onClick={() => setModal("plugins")}
+            >
+              <Puzzle size={16} />
+              플러그인과 Chrome
+              <ChevronRight size={14} />
+            </button>
             <UsageButton open={() => setModal("usage")} />
             <div className="sideFooter">
               <button
@@ -919,7 +1079,7 @@ export function App() {
         )}
         <main>
           <div className="top drag">
-            {(!side || panel) && (
+            {(!side || visiblePanel) && (
               <button
                 className={"icon " + (side ? "compactOpen" : "")}
                 aria-label="사이드바 열기"
@@ -951,8 +1111,29 @@ export function App() {
             {pid && (
               <>
                 <button
+                  className="icon"
+                  aria-label="프로젝트 문서"
+                  title="프로젝트 문서  ⌘O"
+                  onClick={() => setModal("documents")}
+                >
+                  <BookOpen size={17} />
+                </button>
+                <button
+                  className="icon termToggle"
+                  aria-label="터미널"
+                  aria-pressed={terminalActive}
+                  title="터미널  ⌘J"
+                  onClick={() => terminals.show((v) => !v)}
+                >
+                  <SquareTerminal size={17} />
+                  {!!terminals.tabs.length && (
+                    <small>{terminals.tabs.length}</small>
+                  )}
+                </button>
+                <button
                   className={
-                    "topButton " + (panel === "activity" ? "selected" : "")
+                    "topButton " +
+                    (visiblePanel === "activity" ? "selected" : "")
                   }
                   title="단계별 진행 상황"
                   onClick={() => toggle("activity")}
@@ -962,7 +1143,7 @@ export function App() {
                 </button>
                 <button
                   className={
-                    "topButton " + (panel === "diff" ? "selected" : "")
+                    "topButton " + (visiblePanel === "diff" ? "selected" : "")
                   }
                   title="파일별 변경 사항"
                   onClick={() => toggle("diff")}
@@ -988,12 +1169,16 @@ export function App() {
               <button onClick={() => setModal("settings")}>설정 열기</button>
             </div>
           )}
-          {body}
+          {terminalActive && project ? (
+            <TerminalDock key={pid} project={project} control={terminals} />
+          ) : (
+            body
+          )}
         </main>
-        {panel && project && (
+        {visiblePanel && project && (
           <Inspector
             key={key}
-            panel={panel}
+            panel={visiblePanel}
             setPanel={setPanel}
             thread={thread}
             project={project}
@@ -1005,6 +1190,28 @@ export function App() {
           />
         )}
         {appearance.dialog}
+        {modal === "documents" && project && (
+          <Suspense fallback={<div className="toast">문서 열기…</div>}>
+            <Documents
+              key={pid}
+              project={project}
+              close={() => setModal(undefined)}
+            />
+          </Suspense>
+        )}
+        {modal === "plugins" && (
+          <Suspense fallback={<div className="toast">플러그인 열기…</div>}>
+            <Plugins
+              close={() => setModal(undefined)}
+              project={project?.name}
+              launch={(kind) => {
+                setModal(undefined);
+                terminals.show(true);
+                void terminals.launch(kind);
+              }}
+            />
+          </Suspense>
+        )}
         {modal === "usage" && (
           <UsageModal thread={thread} close={() => setModal(undefined)} />
         )}
@@ -1023,12 +1230,12 @@ export function App() {
           <Suspense fallback={<div className="toast">설정 불러오는 중…</div>}>
             <ConfigEditor
               initial={settings.value}
+              selectedRole={selectedRole}
               project={project}
               close={() => setModal(undefined)}
               saved={() => {
                 setReload((v) => v + 1);
                 setModal(undefined);
-                setChoices({});
               }}
             />
           </Suspense>
@@ -1120,6 +1327,21 @@ export function App() {
           <Modal title="Baton 사용 방법" close={() => setModal(undefined)}>
             <div ref={scrollEdges} className="modalBody help">
               <p>
+                프로젝트 목록에서 폴더를 만들거나 상위 디렉터리로 묶을 수
+                있습니다. 별표로 자주 쓰는 프로젝트를 상단에 고정하세요.
+              </p>
+              <p>
+                ⌘O 또는 /docs로 Markdown·Mermaid·설정 파일을 읽고, ⌘J 또는
+                /plugins에서 플러그인을 관리하거나 Chrome 전용 탭을 열 수
+                있습니다. 프로젝트 설정의 권한 탭에서 단계별 실행 모드와 사전
+                승인을 바꿀 수 있습니다. /terminal로 셸·Codex·Claude Code 탭을
+                여세요. 앱을 종료하면 터미널도 종료됩니다.
+              </p>
+              <p>
+                각 역할의 지침 및 자료에서 Markdown과 스킬을 연결합니다.
+                신뢰하는 문서만 추가하세요.
+              </p>
+              <p>
                 왼쪽 아래 설정에서 새 프로젝트의 기본값을 정하세요. 오른쪽 위
                 설정은 선택한 프로젝트에만 적용됩니다.
               </p>
@@ -1149,7 +1371,9 @@ export function App() {
                 각 CLI로 요청, 관련 파일, 이전 대화와 단계 결과가 전달될 수
                 있습니다. 민감한 정보는 입력하지 마세요.
               </p>
-              <p>⌘⇧U 사용량과 한도 · /usage · /status · /font · /settings</p>
+              <p>
+                ⌘⇧U 사용량과 한도 · /usage · /status · /font · /settings · /help
+              </p>
               <p>⌘N 새 대화　⌘K 검색　⌘U 실행 현황　⌘B 사이드바　⌘, 설정</p>
               {state &&
                 Object.entries(state.providers).map(([key, ok]) => (

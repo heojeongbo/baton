@@ -1,7 +1,9 @@
+import { Permissions } from "./permissions";
 import { useCatalog } from "./catalog";
+import { RoleAttachments } from "./attachments";
 import { scrollEdges } from "./scroll-edges";
 import { useEffect, useState, useMemo } from "react";
-import { parseDocument } from "yaml";
+import { isSeq, parseDocument } from "yaml";
 import {
   Check,
   ChevronDown,
@@ -34,17 +36,22 @@ function roleNames(config: Config, id: string) {
 
 export function ConfigEditor({
   initial,
+  selectedRole,
   project,
   close,
   saved,
 }: {
   initial: Settings;
+  selectedRole?: string;
   project?: Project;
   close: () => void;
   saved: () => void;
 }) {
   const { names: providerText, info, status } = useCatalog();
   const [raw, setRaw] = useState(initial.raw);
+  const [newRole, nameRole] = useState("");
+  const [newProvider, pickProvider] = useState("");
+  const validRole = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(newRole);
   const [tab, setTab] = useState(
     initial.config.version === 1 ? "agents" : "yaml",
   );
@@ -111,6 +118,25 @@ export function ConfigEditor({
   const structured = parsed?.version === 1 && !!parsed.agents && !!parsed.git;
   function patch(entries: [string[], string | number | string[]][]) {
     for (const [path, value] of entries) doc.setIn(path, value);
+    commitEdits();
+  }
+  function changeProvider(id: string, provider: string) {
+    parsed?.workflows.forEach((flow, i) => {
+      flow.steps.forEach((step, j) => {
+        if (step.agent === id && step.permission)
+          doc.deleteIn(["workflows", i, "steps", j, "permission"]);
+      });
+      if (flow.repair?.step.agent === id && flow.repair.step.permission)
+        doc.deleteIn(["workflows", i, "repair", "step", "permission"]);
+    });
+    const path = ["agents", id];
+    patch([
+      [[...path, "provider"], provider],
+      [[...path, "model"], ""],
+      [[...path, "effort"], ""],
+    ]);
+  }
+  function commitEdits() {
     setValid(undefined);
     setRaw(doc.toString({ lineWidth: 0 }));
   }
@@ -127,10 +153,6 @@ export function ConfigEditor({
     }
   }
   async function applyAction() {
-    if (confirm === "close") {
-      close();
-      return;
-    }
     setPending(true);
     setActionError("");
     try {
@@ -156,7 +178,13 @@ export function ConfigEditor({
     <Modal
       wide
       title={project ? project.name + " 설정" : "새 프로젝트 기본 설정"}
-      close={() => (initial.raw !== raw ? setConfirm("close") : close())}
+      close={() =>
+        confirm
+          ? setConfirm(undefined)
+          : initial.raw !== raw
+            ? setConfirm("close")
+            : close()
+      }
     >
       <div className="settings">
         {!project && (
@@ -168,6 +196,7 @@ export function ConfigEditor({
         <div className="settingsTabs">
           {[
             { id: "agents", name: "에이전트", Icon: Users },
+            { id: "permissions", name: "권한", Icon: ShieldCheck },
             { id: "git", name: "Git 규칙", Icon: GitPullRequest },
             { id: "yaml", name: "워크플로 YAML", Icon: FileCode },
           ].map(({ id, name, Icon }) => (
@@ -216,6 +245,19 @@ export function ConfigEditor({
               />
             </div>
           )}
+          {tab === "permissions" && structured && parsed && (
+            <Permissions
+              config={parsed}
+              change={(path, fields) => {
+                for (const [key, value] of Object.entries(fields)) {
+                  const dest = [...path, key];
+                  if (value === undefined) doc.deleteIn(dest);
+                  else doc.setIn(dest, value);
+                }
+                commitEdits();
+              }}
+            />
+          )}
           {tab === "agents" && structured && parsed && (
             <>
               <p className="intro">
@@ -227,6 +269,7 @@ export function ConfigEditor({
                 <span>담당 CLI</span>
                 <span>모델 ID</span>
                 <span>추론 강도</span>
+                <span>지침 · 자료</span>
               </div>
               {Object.entries(parsed.agents).map(([id, agent]) => {
                 const path = ["agents", id];
@@ -258,13 +301,7 @@ export function ConfigEditor({
                       <select
                         aria-label={id + " 담당"}
                         value={agent.provider}
-                        onChange={(e) =>
-                          patch([
-                            [[...path, "provider"], e.target.value],
-                            [[...path, "model"], ""],
-                            [[...path, "effort"], ""],
-                          ])
-                        }
+                        onChange={(e) => changeProvider(id, e.target.value)}
                       >
                         {Object.entries(providerText).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -306,6 +343,49 @@ export function ConfigEditor({
                       </select>
                       <ChevronDown size={14} />
                     </div>
+                    <RoleAttachments
+                      id={id}
+                      usage={label}
+                      initiallyOpen={selectedRole === id}
+                      project={project?.id ?? ""}
+                      agent={agent}
+                      instructions={(text) =>
+                        patch([[[...path, "instructions"], text]])
+                      }
+                      attach={(selection) => {
+                        for (const field of ["context", "skills"] as const) {
+                          const values = agent[field] ?? [];
+                          const additions = [
+                            ...new Set(selection[field]),
+                          ].filter((name) => !values.includes(name));
+                          if (!additions.length) continue;
+                          const items = [...path, field];
+                          const sequence = doc.getIn(items);
+                          if (isSeq(sequence))
+                            additions.forEach((value) => sequence.add(value));
+                          else doc.setIn(items, [...values, ...additions]);
+                        }
+                        commitEdits();
+                      }}
+                      change={(field, entry) => {
+                        // Edit the sequence in place so comments on other entries survive.
+                        const items = [...path, field];
+                        const sequence = doc.getIn(items);
+                        if (isSeq(sequence)) {
+                          if (typeof entry === "number") sequence.delete(entry);
+                          else sequence.add(entry);
+                        } else {
+                          const values = agent[field] ?? [];
+                          doc.setIn(
+                            items,
+                            typeof entry === "number"
+                              ? values.filter((_, index) => index !== entry)
+                              : [...values, entry],
+                          );
+                        }
+                        commitEdits();
+                      }}
+                    />
                     {mismatch && (
                       <small className="modelWarning">
                         현재 모델 목록에서 {agent.effort} 지원을 확인할 수
@@ -315,10 +395,59 @@ export function ConfigEditor({
                   </div>
                 );
               })}
+              <form
+                className="newRole"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const provider = newProvider || Object.keys(providerText)[0];
+                  if (
+                    !validRole ||
+                    Object.hasOwn(parsed.agents, newRole) ||
+                    !provider
+                  )
+                    return;
+                  doc.setIn(["agents", newRole], doc.createNode({ provider }));
+                  commitEdits();
+                  nameRole("");
+                }}
+              >
+                <input
+                  aria-label="새 역할 ID"
+                  maxLength={64}
+                  placeholder="새 역할 ID · 예: accessibility"
+                  value={newRole}
+                  onChange={(e) => nameRole(e.target.value)}
+                />
+                <select
+                  aria-label="새 역할 CLI"
+                  value={newProvider || Object.keys(providerText)[0]}
+                  onChange={(e) => pickProvider(e.target.value)}
+                >
+                  {Object.entries(providerText).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  disabled={!validRole || Object.hasOwn(parsed.agents, newRole)}
+                  type="submit"
+                >
+                  역할 추가
+                </button>
+              </form>
+              {newRole &&
+                (!validRole || Object.hasOwn(parsed.agents, newRole)) && (
+                  <small role="status">
+                    {validRole
+                      ? "이미 등록된 역할입니다."
+                      : "영문이나 숫자로 시작하고 영문, 숫자, - 또는 _를 사용하세요."}
+                  </small>
+                )}
               <p className="intro">
                 <ShieldCheck size={15} />
-                단계 순서와 역할, 승인 조건, 수정 횟수는 워크플로 YAML에서
-                변경하세요.
+                권한 탭에서 역할과 보조 에이전트를 배정하세요. 담당 CLI를 바꾸면
+                해당 역할의 모델, 강도, 자동 심사와 YOLO가 초기화됩니다.
               </p>
             </>
           )}
@@ -415,16 +544,37 @@ export function ConfigEditor({
           </div>
         )}
         <div className="settingsFoot">
-          {confirm ? (
+          {confirm === "close" ? (
+            <Modal
+              title="저장하지 않은 변경 사항"
+              close={() => setConfirm(undefined)}
+              hideClose
+            >
+              <div className="modalBody">
+                <p>
+                  지금 닫으면 수정한 설정과 역할별 첨부 변경 사항이 사라집니다.
+                </p>
+                <div className="buttons">
+                  <button
+                    data-initial-focus
+                    onClick={() => setConfirm(undefined)}
+                  >
+                    계속 편집
+                  </button>
+                  <button className="danger" onClick={close}>
+                    저장하지 않고 닫기
+                  </button>
+                </div>
+              </div>
+            </Modal>
+          ) : confirm ? (
             <>
               <span>
                 {confirm === "reset"
                   ? "앱의 출고 설정으로 바꿀까요? 저장 전에는 적용되지 않습니다."
                   : confirm === "load"
                     ? "현재 편집 내용을 개인 기본 설정으로 바꿀까요? 저장 전에는 적용되지 않습니다."
-                    : confirm === "makeDefault"
-                      ? "지금 편집한 내용으로 새 프로젝트의 기본값을 덮어쓸까요? 현재 프로젝트는 따로 저장해야 합니다."
-                      : "저장하지 않고 닫을까요?"}
+                    : "지금 편집한 내용으로 새 프로젝트의 기본값을 덮어쓸까요? 현재 프로젝트는 따로 저장해야 합니다."}
               </span>
               <div className="grow" />
               <button onClick={() => setConfirm(undefined)}>취소</button>

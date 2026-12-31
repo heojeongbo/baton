@@ -22,20 +22,23 @@ type Project struct {
 	Branch string `json:"branch"`
 }
 type Activity struct {
-	Usage    *Usage `json:"usage,omitempty"`
-	ID       string `json:"id"`
-	Step     string `json:"step"`
-	Name     string `json:"name"`
-	Agent    string `json:"agent"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
-	Parent   string `json:"parent,omitempty"`
-	Status   string `json:"status"`
-	Started  int64  `json:"started"`
-	Ended    int64  `json:"ended"`
-	Detail   string `json:"detail"`
-	Report   string `json:"report"`
+	Mode       string `json:"mode,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Tests      string `json:"tests,omitempty"`
+	Usage      *Usage `json:"usage,omitempty"`
+	ID         string `json:"id"`
+	Step       string `json:"step"`
+	Name       string `json:"name"`
+	Agent      string `json:"agent"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort"`
+	Parent     string `json:"parent,omitempty"`
+	Status     string `json:"status"`
+	Started    int64  `json:"started"`
+	Ended      int64  `json:"ended"`
+	Detail     string `json:"detail"`
+	Report     string `json:"report"`
 }
 type Author struct {
 	Name     string `json:"name"`
@@ -75,27 +78,32 @@ type State struct {
 // App owns the process lifetime. All shared thread data is protected by mu.
 // Persistence is serialized separately, so disk writes never stall a worker update.
 type App struct {
-	probing       map[string]context.CancelFunc
-	lockDir       string
-	ctx           context.Context
-	dir           string
-	mu            sync.Mutex
-	saveMu        sync.Mutex
-	wg            sync.WaitGroup
-	closing       bool
-	state         State
-	jobs          map[string]*job
-	notify        func()
-	limitsChanged func(string)
-	alert         func(string, string, string)
-	execute       runner
+	plugins          pluginStore
+	pickerMu         sync.Mutex
+	sourcesMu        sync.Mutex
+	terminals        terminalHub
+	probing          map[string]context.CancelFunc
+	lockDir          string
+	ctx              context.Context
+	dir              string
+	mu               sync.Mutex
+	saveMu           sync.Mutex
+	wg               sync.WaitGroup
+	closing          bool
+	state            State
+	jobs             map[string]*job
+	notify           func()
+	limitsChanged    func(string)
+	terminalsChanged func()
+	alert            func(string, string, string)
+	execute          runner
 }
 
 func newApp(dir string) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0700); err != nil {
 		return nil, fmt.Errorf("설정 폴더 생성: %w", err)
 	}
-	app := &App{dir: dir, lockDir: dir, jobs: map[string]*job{}, notify: func() {}, limitsChanged: func(string) {}, alert: func(string, string, string) {}, execute: runCLI}
+	app := &App{dir: dir, lockDir: dir, jobs: map[string]*job{}, notify: func() {}, limitsChanged: func(string) {}, terminalsChanged: func() {}, alert: func(string, string, string) {}, execute: runCLI}
 	app.state.Projects = []Project{}
 	app.state.Threads = []*Thread{}
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
@@ -251,6 +259,10 @@ func (a *App) registerProject(path string, inherited *Settings) (string, error) 
 
 func (a *App) RemoveProject(id string) error {
 	a.mu.Lock()
+	if a.hasProjectTerminals(id) {
+		a.mu.Unlock()
+		return errors.New("이 프로젝트의 터미널 탭을 먼저 닫으세요")
+	}
 	for _, j := range a.jobs {
 		if j.project.ID == id {
 			a.mu.Unlock()
@@ -372,6 +384,10 @@ func (a *App) Start(projectID, threadID, workflowID, input string) (string, erro
 	if err != nil {
 		return "", err
 	}
+	attachments, err := c.roleAttachments(p.Path, w, a.lockDir)
+	if err != nil {
+		return "", err
+	}
 	a.mu.Lock()
 	if a.closing || !slices.Contains(a.state.Projects, p) {
 		a.mu.Unlock()
@@ -427,7 +443,7 @@ func (a *App) Start(projectID, threadID, workflowID, input string) (string, erro
 	}
 	t.Messages = append(t.Messages, Message{Role: "user", Text: redact(input)})
 	ctx, cancel := context.WithCancel(a.ctx)
-	j := &job{app: a, lock: lock, t: t, cancel: cancel, wake: make(chan struct{}, 1), flow: w, config: c, project: p, ref: ref, task: input}
+	j := &job{app: a, lock: lock, t: t, cancel: cancel, wake: make(chan struct{}, 1), flow: w, config: c, project: p, ref: ref, task: input, attachments: attachments}
 	a.jobs[t.ID] = j
 	a.wg.Go(func() { defer cancel(); j.run(ctx) })
 	a.mu.Unlock()
@@ -460,7 +476,7 @@ func (a *App) Control(id, action, text string) error {
 		j.t.PauseRequested = true
 		j.t.Messages = append(j.t.Messages, Message{Role: "user", Text: redact(text)})
 	case "unpause":
-		if j.t.Status != "running" || !j.t.PauseRequested || len(j.questions) > 0 || j.answering {
+		if j.approvalPending || j.t.Status != "running" || !j.t.PauseRequested || len(j.questions) > 0 || j.answering {
 			return errors.New("대기 요청을 해제할 수 없습니다")
 		}
 		j.t.PauseRequested = false
@@ -475,6 +491,7 @@ func (a *App) Control(id, action, text string) error {
 			j.guidance = append(j.guidance, text)
 			j.t.Messages = append(j.t.Messages, Message{Role: "user", Text: redact(text)})
 		}
+		j.approvalPending = false
 		j.t.PauseRequested = false
 		j.t.Status = "running"
 		j.t.Reason = ""
@@ -498,5 +515,6 @@ func (a *App) shutdown() {
 		j.cancel()
 	}
 	a.mu.Unlock()
+	a.closeTerminals()
 	a.wg.Wait()
 }

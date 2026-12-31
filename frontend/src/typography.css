@@ -34,7 +34,7 @@
   font-display: swap;
 }
 :root {
-  --display: "Geist Pixel", var(--sans);
+  --display: var(--accent-font, "Geist Pixel", var(--sans));
 }
 .identity .wordmark,
 .heading .wordmark,
@@ -49,19 +49,18 @@
   font-variant-numeric: tabular-nums;
 }
 .identity .wordmark {
-  font-size: 1.1538rem;
+  font-size: calc(var(--accent-size) * 1.15);
   line-height: 1;
 }
 .heading .wordmark {
-  font-size: 1.6154rem;
+  font-size: calc(var(--accent-size) * 1.6);
   line-height: 1.15;
 }
 .activityRow time,
 .stats b,
 .stats em {
-  font-size: 1.0rem;
+  font-size: var(--accent-size);
 }
 .liveCount {
-  font-size: 0.9231rem;
-  line-height: 16px;
+  line-height: 1.3;
 }

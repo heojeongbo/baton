@@ -39,6 +39,8 @@ workflows:
         name: 구현
         agent: developer
         access: write
+        # Optional permission: auto requests CLI review for sensitive actions.
+        # Omit permission for the default. See docs/providers.md for overrides.
         prompt: Implement the agreed scope and add meaningful tests.
       - id: review
         name: 리뷰

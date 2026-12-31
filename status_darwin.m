@@ -65,6 +65,7 @@ static BatonMenu *controller;
                                       ? @"중지 중"
                                       : [NSString stringWithFormat:@"서브에이전트 %@/%@", task[@"Active"],
                                                                    task[@"Children"]]);
+        if ([status isEqual:@"terminal"]) suffix = @"터미널";
         NSString *row = [NSString
             stringWithFormat:@"%@  %@   ·   %@   ·   %@", icon, task[@"Label"], task[@"Stage"], suffix];
         [self add:row to:menu action:@selector(open:)].representedObject = task;

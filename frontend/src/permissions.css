@@ -1,0 +1,114 @@
+.permissionEditor h3,
+.permissionEditor label,
+.permissionEditor p:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.permissionEditor h3 {
+  font-size: 1.04rem;
+  margin: 16px 0 0;
+  padding: 9px 12px;
+  background: var(--sub);
+  border-radius: 9px;
+}
+.permissionEditor small {
+  font-size: 0.92rem;
+  color: var(--dim);
+  font-weight: 450;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.permissionEditor svg {
+  vertical-align: middle;
+  margin-right: 5px;
+  flex-shrink: 0;
+}
+.permissionRow {
+  display: grid;
+  grid-template-columns: minmax(115px, 1fr) minmax(138px, 0.65fr) minmax(
+      106px,
+      auto
+    );
+  gap: 6px 18px;
+  align-items: center;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.permissionRow > small {
+  grid-column: 1/-1;
+}
+.stepTeam {
+  grid-column: 1/-1;
+  font-size: 0.94rem;
+  min-width: 0;
+}
+.stepTeam summary {
+  cursor: pointer;
+  color: var(--dim);
+  padding: 3px 0;
+}
+.stepTeam > div {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+.stepTeam label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.permissionRow select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px;
+  min-width: 0;
+  cursor: pointer;
+}
+.permissionRow label {
+  cursor: pointer;
+  justify-self: end;
+}
+.permissionRow input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--ink);
+}
+.permissionEditor .risky {
+  color: var(--bad);
+}
+.permissionEditor p:last-child {
+  font-size: 0.94rem;
+  color: var(--dim);
+}
+@media (max-width: 680px) {
+  .permissionRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .permissionRow > div {
+    grid-column: 1/-1;
+  }
+}
+.newRole {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.newRole select,
+.newRole input,
+.newRole button {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--sub);
+  min-width: 0;
+}
+.newRole input {
+  flex: 1;
+}
+.newRole button:hover:not(:disabled) {
+  background: var(--hover);
+}
