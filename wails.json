@@ -1,0 +1,18 @@
+{
+  "name": "Baton",
+  "outputfilename": "Baton",
+  "frontend:install": "npm ci --no-audit --no-fund",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Baton"
+  },
+  "info": {
+    "companyName": "Baton",
+    "productName": "Baton",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright (c) 2026 heojeongbo. MIT License.",
+    "comments": "Local coding workflows"
+  }
+}

@@ -1,0 +1,63 @@
+[data-edges] {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  overscroll-behavior: contain;
+}
+[data-edges~="top"] {
+  --fade-top: min(22px, 12%);
+}
+[data-edges~="bottom"] {
+  --fade-bottom: min(48px, 21%);
+}
+[data-edges~="top"],
+[data-edges~="bottom"] {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black var(--fade-top),
+    black calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black var(--fade-top),
+    black calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+}
+.dock {
+  position: relative;
+}
+.jump {
+  position: absolute;
+  inset: auto auto calc(100% + 8px) 50%;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  transform: translate(-50%, 6px);
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: 0 3px 10px #0001;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.16s,
+    transform 0.16s,
+    visibility 0.16s;
+}
+.messages[data-edges~="bottom"] + .dock .jump {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

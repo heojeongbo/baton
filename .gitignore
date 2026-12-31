@@ -1,0 +1,11 @@
+/build/bin/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/wailsjs/
+*.log
+.DS_Store
+.env*
+*.test
+/coverage*
+/baton
+/frontend/test-results/

@@ -1,0 +1,112 @@
+version: 1
+# These paths are relative to the project. Only include files you trust.
+context: []
+instructions: |
+  Read the project's AGENTS.md and CLAUDE.md when present. Follow applicable local
+  conventions and preserve unrelated work. Use the project's software-engineering
+  skill for review and verification when available. Otherwise state which checks you used.
+  Plan for security, failure paths and verification. Answer in the user's language.
+timeout_seconds: 1200
+
+# Omit model and effort to inherit each installed CLI's defaults.
+agents:
+  planner:    { provider: codex,  effort: high }
+  developer:  { provider: codex,  effort: high }
+  reviewer:   { provider: claude, model: opus, effort: high }
+  tester:     { provider: codex,  effort: medium }
+  fixer:      { provider: codex,  effort: high }
+  assistant:  { provider: codex,  effort: medium }
+  security:
+    provider: codex
+    effort: high
+    instructions: Check trust boundaries, data exposure and permissions.
+chat: assistant
+
+workflows:
+  - id: build
+    name: 개발
+    steps:
+      - id: plan
+        name: 계획
+        agent: planner
+        prompt: |
+          Plan the backend and UI separately when applicable. Choose concrete design
+          patterns only where useful, explain tradeoffs, and identify trust boundaries,
+          sensitive data, failure paths, and verification steps before implementation.
+        # Set to true to require confirmation before this step.
+        approval: false
+      - id: implement
+        name: 구현
+        agent: developer
+        access: write
+        prompt: Implement the agreed scope and add meaningful tests.
+      - id: review
+        name: 리뷰
+        agent: reviewer
+        # Optional read-only workers. Their reports go to the reviewer.
+        assistants: [security]
+        prompt: |
+          Review the actual changes, including new files, against the plan. Check
+          regressions, security, lifecycle and test gaps. Return fix for actionable
+          issues and identify the affected files and lines.
+      - id: verify
+        name: 검증
+        agent: tester
+        # Optional local checks after the agent reports success.
+        # checks: {git_diff_check: true, files_exist: [README.md]}
+        access: write
+        prompt: |
+          Run relevant project checks without editing source. Cite the commands and
+          results. Return fix for failures caused by the changes. Return blocked if
+          required checks could not run.
+    repair:
+      max_attempts: 2
+      restart_at: review
+      step:
+        id: fix
+        name: 수정
+        agent: fixer
+        access: write
+        prompt: Fix the reported issues and add regression tests.
+  - id: plan
+    name: 계획만
+    steps:
+      - id: plan
+        name: 계획
+        agent: planner
+        prompt: |
+          Plan backend and UI work where applicable. Justify design pattern choices,
+          security mitigations and tests without editing files.
+  - id: review
+    name: 리뷰만
+    steps:
+      - id: review
+        name: 리뷰
+        agent: reviewer
+        prompt: Review the working tree including new files. Cite file names and line numbers.
+
+git:
+  # Optional Markdown file inside each project, for example docs/git-rules.md
+  rules_file: ""
+  rules: |
+    ## 커밋
+    - 제목에는 변경의 목적을 간결하게 적는다.
+    - 관련 없는 변경은 분리한다.
+
+    ## Pull request
+    - 변경 이유와 검증 결과를 적는다.
+    - 실행하지 못한 검사와 남은 위험을 구분한다.
+  types: [feat, fix, refactor, test, docs, chore]
+  subject_max: 72
+  commit: "{type}: {title}"
+  pr_title: "[{type}] {title}"
+  pr_body: |
+    ## 변경 내용
+    {summary}
+
+    ## 검증
+    {checks}
+
+    ## 변경 파일
+    {files}
+  required_sections: ["## 변경 내용", "## 검증"]

@@ -1,0 +1,149 @@
+.quick {
+  max-height: min(120px, 15vh);
+  overflow: auto;
+  flex-shrink: 0;
+  padding: 2px;
+}
+.quick button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lineTarget {
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  font: inherit;
+}
+.lineTarget:hover i {
+  color: var(--blue);
+  font-weight: 600;
+}
+.lineComment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+}
+.lineComment input {
+  flex: 1;
+}
+.workspaceForm,
+.workspaceForm label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.workspaceForm label {
+  gap: 6px;
+  font-weight: 550;
+}
+.workspaceForm p {
+  margin: 0 0 4px;
+}
+.workspaceForm small,
+.branchLine,
+.roster small,
+.roster h3,
+.totals {
+  color: var(--dim);
+  font-size: 12px;
+}
+.workspaceForm select {
+  width: 100%;
+}
+.branchLine,
+.totals,
+.totals span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.branchLine {
+  overflow-wrap: anywhere;
+}
+.handoff {
+  max-height: 26vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 var(--mono);
+  background: var(--sub);
+  padding: 14px;
+  border-radius: 12px;
+  margin: 0;
+}
+.totals {
+  border-block: 1px solid var(--line);
+  padding: 10px 6px;
+  justify-content: space-around;
+}
+.totals b {
+  font: 400 18px var(--display);
+  color: var(--ink);
+}
+.roster h3 {
+  margin: 16px 0 4px 10px;
+  font-weight: 550;
+}
+.roster :is(.overview, .recentRun) {
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  overflow-wrap: anywhere;
+}
+.roster button div {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.roster button strong {
+  font-weight: 550;
+}
+.roster button small {
+  display: block;
+}
+.moreRuns {
+  width: 100%;
+  margin-top: 10px;
+}
+.timelineTools,
+.reviewFile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--dim);
+  justify-content: space-between;
+}
+.timelineTools button,
+.reviewFile button {
+  gap: 5px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+}
+.timelineTools b {
+  color: var(--ink);
+  font-weight: 520;
+}
+.usage {
+  font-size: 12px;
+  color: var(--dim);
+  margin: 5px 10px 5px 29px;
+}
+.reviewFile {
+  background: var(--sub);
+  border-top: 1px solid var(--line);
+}
+.reviewFile button {
+  background: var(--bg);
+}

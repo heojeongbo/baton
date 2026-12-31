@@ -1,0 +1,67 @@
+@font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Pretendard;
+  src: url("pretendard/dist/web/variable/woff2/PretendardVariable.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --sans:
+    Inter, Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    sans-serif;
+  --mono: "SFMono-Regular", ui-monospace, Menlo, monospace;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  word-break: keep-all;
+  font-kerning: normal;
+}
+
+@font-face {
+  font-family: "Geist Pixel";
+  src: url("@fontsource-variable/geist-pixel/files/geist-pixel-latin-elsh-normal.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  --display: "Geist Pixel", var(--sans);
+}
+.identity .wordmark,
+.heading .wordmark,
+.liveCount,
+.activityRow time,
+.stats b,
+.stats em,
+.runNumber {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.identity .wordmark {
+  font-size: 15px;
+  line-height: 1;
+}
+.heading .wordmark {
+  font-size: 21px;
+  line-height: 1.15;
+}
+.activityRow time,
+.stats b,
+.stats em {
+  font-size: 13px;
+}
+.liveCount {
+  font-size: 12px;
+  line-height: 16px;
+}
