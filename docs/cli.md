@@ -27,7 +27,7 @@ baton usage
 baton models
 ```
 
-`--dry-run` checks the configuration and referenced files. It lists the role, provider, model, effort, access, requested CLI mode, approval gates and guidance counts for each step, including assistants and any conditional repair. A default label leaves that choice to the provider CLI. It does not run inference, validate logins or execute project tests. `usage` and `models` may query the signed-in CLI for metadata. Neither starts a paid model turn. An unavailable limit is reported as such.
+`--dry-run` checks that the project path is a directory and validates the configuration and referenced files. It lists the role, provider, model, effort, access, requested CLI mode, approval gates and guidance counts for each step, including assistants and any conditional repair. A default label leaves that choice to the provider CLI. It does not run inference, validate logins or execute project tests. `usage` and `models` may query the signed-in CLI for metadata. Neither starts a paid model turn. An unavailable limit is reported as such.
 
 Desktop and CLI workflows use the same [role guidance](workspaces.md#attach-guidance-to-a-role). For portable workflows, use project-relative Markdown files and skill names. File picker references depend on the local path registry on the Mac that created them. Use `--dry-run` with the workflow you intend to run so its attachments, assistants and repair role are checked.
 
@@ -50,13 +50,15 @@ Start with `baton`. Enter commands one line at a time.
 | `/stop` | Cancel the run and preserve edits already made. |
 | `/help`, `/exit` | Show help or leave an idle session. |
 
-Blank lines are ignored. Unknown slash commands produce an error locally. Stop an active run with `/stop` before using `/exit`. A question submitted during a run is answered after the current step. If work remains, the run waits for approval. When approval is required and stdin is closed, Baton stops instead of authorizing the step.
+Keep initial requests within 32,000 UTF-8 bytes and questions or resume instructions within 16,000 bytes. A stream read error or an oversized input line stops the session with an error. Baton discards an incomplete command on a read error, including a partial approval. Blank lines are ignored. Unknown slash commands produce an error locally. Stop an active run with `/stop` before using `/exit`. Baton confirms when a question or pause request is queued. It answers questions after the current step. If work remains, type `/resume` to continue. When approval is required and stdin is closed, Baton stops instead of authorizing the step.
 
 See [step permissions](providers.md#step-permissions) for CLI-specific behavior. A YOLO step always waits for explicit approval in Baton. The desktop `/plugins` command opens a local management window. In an independent terminal use `codex plugin list --json` or `claude plugin list --json` for the corresponding inventory.
 
 ## Follow concurrent work
 
 Run `baton jobs` in another terminal or type `/jobs` in chat. Each line includes the project folder name, process ID, workflow, status, current steps and roles, provider, elapsed time and last update. Use the process ID to distinguish projects with the same name. Return to the original session to approve or stop a job. Desktop conversations have their own progress panel.
+
+Look for `pause requested` while the current step finishes. A manual pause shows `awaiting /resume`. A workflow approval gate shows `awaiting approval`. Only use `/resume` after reviewing the next step.
 
 During a run, the CLI prints a status line every 15 seconds. The update time records activity in Baton. It can stay unchanged while a provider is thinking. Each live CLI run locks a private file under `~/.config/baton/live/`. It holds display metadata and omits full project paths, prompts and reports. Baton removes the file on normal exit and ignores unlocked files left by interrupted processes.
 

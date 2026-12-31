@@ -63,14 +63,14 @@ The handoff button combines the latest request, recent stage reports and current
 
 | Shortcut | Action |
 | --- | --- |
-| ⌘N / ⌘K | New conversation / search history |
+| ⌘N / ⌘K | New conversation / [find a conversation, project or terminal](docs/workspaces.md#find-and-resume-work) |
 | ⌘B / ⌘, | Toggle the sidebar / open settings |
 | ⌘U / ⌘⇧U | Run overview / usage and limits |
 | ⌘O / ⌘J | Open documents / toggle terminals |
 | Enter / Shift + Enter | Send / insert a newline |
 | `/help`, `/status`, `/usage`, `/settings`, `/font`, `/docs`, `/terminal`, `/plugins` | Local desktop commands in the composer |
 
-The overview lists paused, blocked and failed runs first. Filter by project, branch, conversation, active model, stage or role. Scroll fades indicate additional content. Older messages load in groups of 24. The down arrow returns to the latest message.
+The overview lists paused, blocked and failed runs first. Filter by project, branch, conversation, active model, stage or role. Scroll fades indicate additional content. Older messages load in groups of 24. Switch conversations or open a terminal without losing your reading position. The down arrow resumes following new messages.
 
 ### Usage and limits
 

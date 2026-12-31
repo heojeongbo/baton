@@ -8,6 +8,16 @@ Add each trusted checkout with the plus button. Search by project name or path, 
 
 Switch to grouping by parent directory to see registered checkouts together. This view does not import other directories. Switching back restores the manual groups. Grouping and favorites stay in the local WebView. A group does not combine permissions, run history or Git branches.
 
+## Find and resume work
+
+Press **⌘K** to switch conversations, projects or terminal tabs. Search by conversation title or text, project name, checkout path, branch or tab label. Use the arrow keys to select a result, Enter to open it and Escape to go back. Opening a project takes you to its composer, even if it has no conversations yet. Selecting an existing terminal switches to that session without launching a process or sending input.
+
+A conversation result with a message number jumps to the newest matching message and outlines it. Title and project matches appear immediately. Body search reads local history one page at a time and returns positions only. A jump into a long conversation fetches the matching page without loading the intervening pages. Use the buttons above and below that page to fill in context.
+
+Scroll up to read while a workflow continues. Baton tracks the first visible message as Markdown finishes rendering or the window changes size. It remembers positions for up to 40 conversations in memory until you quit. Choose the down arrow to follow the latest response again. The app respects Reduce Motion in macOS Accessibility settings.
+
+Drafts, pending submissions and submission errors belong to their original project and conversation. Returning to a draft lets you check the selected workflow before sending. Wait for project settings to load before sending a model request.
+
 ## Attach guidance to a role
 
 1. Open the upper-right settings button for the selected project. Use the lower-left gear to change defaults for future projects.
@@ -101,9 +111,11 @@ Markdown fences and common raw CLI width fallbacks also work in the conversation
 
 ## Run interactive terminals
 
-Use **⌘J** or `/terminal` in a project. Start a shell, Codex or Claude Code. Each button creates an independent tab in the project directory. Split the view to see the selected tab alongside another tab. Switching projects or going back to chat preserves running tabs. The menu bar shows the number of active terminals, counts directly launched agents and opens individual tabs.
+Use **⌘J** or `/terminal` in a project. Start a shell, Codex or Claude Code. Each button creates an independent tab in the project directory. Split the view to see the selected tab alongside another tab. Switching projects or going back to chat preserves running tabs, the split layout and the selected pane for each project. Select either pane to direct keyboard input without moving the other pane. Closing the active tab selects its split partner or a neighboring tab. The menu bar shows the number of active terminals, counts directly launched agents and opens individual tabs.
 
 **Interactive programs run with your local permissions.** Workflow role attachments, approval gates and write locks do not apply to them. Use a separate Git worktree for independent edits. The agent count reflects launcher choices. Baton does not inspect commands typed inside a shell or infer the state of a model from terminal output.
+
+If output cannot be read, Baton temporarily disables input and retries up to three times. Use the reconnect button to try again. Wait for output to resume before typing. A reconnect continues the existing session.
 
 The app allows 12 tabs in total, including exited tabs. Each session retains up to 512 KiB of output in memory. Visible panes display up to 1,500 scrollback lines. Hidden panes release the renderer. Baton does not save a terminal transcript, though the shell and provider may keep their own history.
 

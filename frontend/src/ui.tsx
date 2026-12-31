@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Check,
@@ -55,12 +56,14 @@ export function Modal({
   children,
   wide = false,
   hideClose = false,
+  restoreFocus,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
   hideClose?: boolean;
+  restoreFocus?: RefObject<boolean>;
 }) {
   const el = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -72,10 +75,14 @@ export function Modal({
     )?.focus();
     return () => {
       d?.close();
-      if (previous instanceof HTMLElement && previous.isConnected)
+      if (
+        restoreFocus?.current !== false &&
+        previous instanceof HTMLElement &&
+        previous.isConnected
+      )
         previous.focus({ preventScroll: true });
     };
-  }, []);
+  }, [restoreFocus]);
   return (
     <dialog
       ref={el}

@@ -7,6 +7,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText } from "./bridge";
 
+const readRetryDelays = [300, 600, 1200];
+
 function display() {
   const theme = getComputedStyle(document.documentElement);
   const value = (name: string) => theme.getPropertyValue(name).trim();
@@ -27,17 +29,21 @@ function display() {
 export default function Console({
   id,
   rendered,
-  focus,
+  focusRequest,
   onExit,
 }: {
   id: string;
   rendered: Map<string, number>;
-  focus: boolean;
+  focusRequest?: number;
   onExit: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const xterm = useRef<Terminal | null>(null);
   const [error, fail] = useState("");
+  const [interruption, interrupt] = useState<{
+    message: string;
+    retry: () => void;
+  }>();
   const [diagram, detect] = useState("");
   const [preview, show] = useState("");
 
@@ -50,6 +56,7 @@ export default function Console({
     const historyEnd = rendered.get(id) ?? 0;
     let replaying = false;
     let reading = false;
+    let failures = 0;
     let timer = 0;
     let frame = 0;
     let idle = 20;
@@ -124,13 +131,18 @@ export default function Console({
       try {
         const chunk = await api().ReadTerminal(id, offset);
         if (!live) return;
+        const data = chunk.data
+          ? Uint8Array.from(atob(chunk.data), (s) => s.charCodeAt(0))
+          : undefined;
+        if (failures) {
+          failures = 0;
+          term.options.disableStdin = false;
+          interrupt(undefined);
+        }
         offset = chunk.offset;
         if (chunk.truncated)
           term.writeln("\r\n[Earlier output was discarded]\r\n");
-        if (chunk.data) {
-          const data = Uint8Array.from(atob(chunk.data), (s) =>
-            s.charCodeAt(0),
-          );
+        if (data) {
           // xterm sends cursor and capability replies through onData. Never
           // send them twice when restoring an unmounted tab from the ring.
           const replay = Math.min(
@@ -162,13 +174,24 @@ export default function Console({
         idle = chunk.data ? 16 : Math.min(500, idle * 2);
         schedule(chunk.data.length > 80000 ? 0 : idle);
       } catch (e) {
-        report(e);
+        if (!live) return;
+        // Do not forward commands into a session whose output is unavailable.
+        term.options.disableStdin = true;
+        interrupt({
+          message: errorText(e),
+          retry: () => {
+            term.focus();
+            schedule(0);
+          },
+        });
+        const delay = readRetryDelays[failures++];
+        if (delay !== undefined) schedule(delay);
       } finally {
         reading = false;
       }
     }
     term.onData((s) => {
-      if (!live || ended || replaying) return;
+      if (!live || ended || replaying || failures) return;
       // Preserve input order on the asynchronous bridge. Split by UTF-16 units
       // without tearing a surrogate pair. Each chunk is at most 48 KiB in UTF-8.
       pending = pending
@@ -208,8 +231,18 @@ export default function Console({
     };
   }, [id, onExit, rendered]);
   useEffect(() => {
-    if (focus) xterm.current?.focus();
-  }, [focus]);
+    if (focusRequest === undefined || document.querySelector("dialog[open]"))
+      return;
+    const target = document.activeElement;
+    if (
+      target === document.body ||
+      target?.closest(
+        '.termStrip, .termTools, .termToggle, .termColumn[data-active="false"] .ptyHost',
+      )
+    ) {
+      xterm.current?.focus();
+    }
+  }, [focusRequest]);
   return (
     <div className="ptyPane" data-session={id}>
       {diagram && (
@@ -228,6 +261,12 @@ export default function Console({
         />
       )}
       <div className="ptyHost" ref={host} />
+      {interruption && (
+        <div className="warning interrupted" role="alert">
+          출력 연결이 끊겨 입력을 중단했습니다. {interruption.message}
+          <button onClick={interruption.retry}>다시 연결</button>
+        </div>
+      )}
       {error && (
         <div className="warning" role="alert">
           {error}

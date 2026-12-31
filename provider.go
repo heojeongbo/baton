@@ -316,6 +316,11 @@ func runCLI(ctx context.Context, r request, progress func(string)) (report, erro
 			r.Tests(out.Tests)
 		}
 	}
+	// An inconsistent verdict cannot certify success or authorize a repair.
+	if out.Status == "ok" && out.Tests == "failed" {
+		out.Status = "blocked"
+		out.Summary = "테스트 실패가 보고되어 단계를 보류했습니다.\n\n" + out.Summary
+	}
 	out.Summary = clip(redact(out.Summary), 16000)
 	return out.report, nil
 }

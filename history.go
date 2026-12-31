@@ -134,7 +134,10 @@ func (a *App) Snapshot(selected string) (string, error) {
 		}
 		state.Threads = append(state.Threads, &row)
 	}
-	data, err := json.Marshal(&state)
+	data, err := json.Marshal(struct {
+		State
+		PageSize int `json:"page_size"`
+	}{state, pageSize})
 	if err != nil {
 		return "", fmt.Errorf("실행 상태 인코딩: %w", err)
 	}
@@ -163,10 +166,16 @@ func (a *App) Previous(id string, before int) ([]Message, error) {
 	return a.readPage(id, before-pageSize)
 }
 
-// Search reads at most one history page at a time and returns IDs, never message bodies.
-func (a *App) Search(query string) ([]string, error) {
+type SearchHit struct {
+	ID    string `json:"id"`
+	Index int    `json:"index"`
+}
+
+// Search returns the newest matching position per thread, never message bodies.
+// Message indices remain stable when the live tail moves to archived pages.
+func (a *App) Search(query string) ([]SearchHit, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
-	matches := []string{}
+	matches := []SearchHit{}
 	if query == "" {
 		return matches, nil
 	}
@@ -177,7 +186,14 @@ func (a *App) Search(query string) ([]string, error) {
 		threads[i].Activities = nil
 	}
 	a.mu.Unlock()
-	contains := func(m Message) bool { return strings.Contains(strings.ToLower(m.Text), query) }
+	locate := func(messages []Message, start int) int {
+		for i := len(messages) - 1; i >= 0; i-- {
+			if strings.Contains(strings.ToLower(messages[i].Text), query) {
+				return start + i
+			}
+		}
+		return -1
+	}
 	for _, t := range threads {
 		if !identifier.MatchString(t.ID) {
 			continue
@@ -186,16 +202,16 @@ func (a *App) Search(query string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		found := slices.ContainsFunc(body.Messages, contains)
-		for i := t.Older - pageSize; !found && i >= 0; i -= pageSize {
+		index := locate(body.Messages, t.Older)
+		for i := t.Older - pageSize; index < 0 && i >= 0; i -= pageSize {
 			page, err := a.readPage(t.ID, i)
 			if err != nil {
 				return nil, err
 			}
-			found = slices.ContainsFunc(page, contains)
+			index = locate(page, i)
 		}
-		if found {
-			matches = append(matches, t.ID)
+		if index >= 0 {
+			matches = append(matches, SearchHit{ID: t.ID, Index: index})
 		}
 	}
 	return matches, nil

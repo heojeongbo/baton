@@ -3,6 +3,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -13,11 +14,58 @@ import { Modal } from "./ui";
 import type { Project } from "./types";
 import "./terminals.css";
 const Console = lazy(() => import("./console"));
+
+type Selection = {
+  active: string;
+  peer?: { id: string; side: "left" | "right" };
+};
+type Sessions = {
+  items: TerminalInfo[];
+  views: Record<string, Selection>;
+};
+
+function selectTab(previous: Selection | undefined, active: string): Selection {
+  if (previous?.peer?.id !== active) return { ...previous, active };
+  // Changing the focused pane must not move either renderer.
+  return {
+    active,
+    peer: {
+      id: previous.active,
+      side: previous.peer.side === "left" ? "right" : "left",
+    },
+  };
+}
+
+function reconcileSessions(prev: Sessions, items: TerminalInfo[]): Sessions {
+  const views: Sessions["views"] = {};
+  for (const [project, selection] of Object.entries(prev.views)) {
+    const tabs = items.filter((t) => t.project === project);
+    if (!tabs.length) continue;
+    const { active, peer } = selection;
+    const other = tabs.find((t) => t.id === peer?.id);
+    if (tabs.some((t) => t.id === active)) {
+      views[project] = peer && !other ? { active } : selection;
+      continue;
+    }
+    // Prefer the surviving pane, then the tab at the closed tab's position.
+    const index = prev.items
+      .filter((t) => t.project === project)
+      .findIndex((t) => t.id === active);
+    const next = other ?? tabs[index] ?? tabs.at(-1);
+    if (next) views[project] = { active: next.id };
+  }
+  return { items, views };
+}
+
 export function useTerminals(pid: string) {
-  const [items, setItems] = useState<TerminalInfo[]>([]);
+  const [{ items, views }, setSessions] = useState<Sessions>({
+    items: [],
+    views: {},
+  });
   const [shown, show] = useState(false);
-  const [selected, select] = useState<Record<string, string>>({});
-  const [error, fail] = useState("");
+  const [listError, setListError] = useState("");
+  const [failure, fail] = useState<{ project: string; message: string }>();
+  const error = failure?.project === pid ? failure.message : listError;
   const ticket = useRef(0);
   const rendered = useRef(new Map<string, number>()).current;
   const reload = useCallback(() => {
@@ -26,48 +74,79 @@ export function useTerminals(pid: string) {
       .Terminals()
       .then((value) => {
         if (next !== ticket.current) return;
+        setListError("");
         const items = value ?? [];
         for (const id of rendered.keys()) {
           if (!items.some((t) => t.id === id)) rendered.delete(id);
         }
-        setItems(items);
+        setSessions((prev) => reconcileSessions(prev, items));
       })
       .catch((e) => {
-        if (next === ticket.current) fail(errorText(e));
+        if (next === ticket.current) setListError(errorText(e));
       });
   }, [rendered]);
   useEffect(() => {
     reload();
-    return window.runtime?.EventsOn("baton:terminals", reload);
+    const off = window.runtime?.EventsOn("baton:terminals", reload);
+    return () => {
+      ticket.current++;
+      off?.();
+    };
   }, [reload]);
-  useEffect(() => fail(""), [pid]);
   const tabs = items.filter((t) => t.project === pid);
-  const current = tabs.find((t) => t.id === selected[pid]) ?? tabs.at(-1);
+  const selection = views[pid];
+  const current = tabs.find((t) => t.id === selection?.active) ?? tabs.at(-1);
+  const second = tabs.find(
+    (t) => t !== current && t.id === selection?.peer?.id,
+  );
+  const panes =
+    selection?.peer?.side === "left" ? [second, current] : [current, second];
   function pick(id: string, project = pid) {
-    select((v) => ({ ...v, [project]: id }));
+    setSessions((prev) => ({
+      ...prev,
+      views: { ...prev.views, [project]: selectTab(prev.views[project], id) },
+    }));
   }
-  const [launching, setLaunching] = useState(false);
+  function toggleSplit() {
+    if (!current) return;
+    const other = tabs.filter((t) => t !== current).at(-1);
+    const view: Selection = { active: current.id };
+    if (!second && other) view.peer = { id: other.id, side: "right" };
+    setSessions((prev) => ({ ...prev, views: { ...prev.views, [pid]: view } }));
+  }
+  const [opening, setOpening] = useState<string[]>([]);
+  const launching = opening.includes(pid);
   async function launch(kind: TerminalKind) {
     if (launching) return;
-    fail("");
-    setLaunching(true);
+    fail((prev) => (prev?.project === pid ? undefined : prev));
+    setOpening((prev) => [...prev, pid]);
     try {
       const info = await api().OpenTerminal(pid, kind, 90, 25);
-      pick(info.id);
+      setSessions((prev) => {
+        // The bridge may announce the tab before OpenTerminal resolves.
+        const view = prev.views[pid];
+        if (view !== selection) return prev;
+        return {
+          items: prev.items.some((t) => t.id === info.id)
+            ? prev.items
+            : [...prev.items, info],
+          views: { ...prev.views, [pid]: selectTab(view, info.id) },
+        };
+      });
       reload();
     } catch (e) {
-      fail(errorText(e));
+      fail({ project: pid, message: errorText(e) });
     } finally {
-      setLaunching(false);
+      setOpening((prev) => prev.filter((id) => id !== pid));
     }
   }
   async function close(id: string) {
-    fail("");
+    fail((prev) => (prev?.project === pid ? undefined : prev));
     try {
       await api().CloseTerminal(id);
       reload();
     } catch (e) {
-      fail(errorText(e));
+      fail({ project: pid, message: errorText(e) });
     }
   }
   return {
@@ -77,6 +156,9 @@ export function useTerminals(pid: string) {
     shown,
     show,
     current,
+    second,
+    panes,
+    toggleSplit,
     pick,
     error,
     launch,
@@ -102,10 +184,12 @@ export function TerminalDock({
   const { tabs, show, current, pick, error, launch, launching, close, reload } =
     control;
   const [confirm, setConfirm] = useState<TerminalInfo>();
-  const [pair, setPair] = useState(false);
-  const second = pair
-    ? tabs.filter((t) => t.id !== current?.id).at(-1)
-    : undefined;
+  const { second, panes, toggleSplit } = control;
+  const activeTab = useRef<HTMLSpanElement>(null);
+  const [focusRequest, requestFocus] = useState(0);
+  useLayoutEffect(() => {
+    activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current?.id]);
   const active = tabs.filter((t) => !t.exited).length;
   const agents = tabs.filter((t) => !t.exited && t.kind !== "shell").length;
   const label = (t: TerminalInfo) =>
@@ -138,27 +222,30 @@ export function TerminalDock({
           aria-label="분할 보기"
           aria-pressed={!!second}
           disabled={tabs.length < 2}
-          onClick={() => setPair(!pair)}
+          onClick={() => {
+            toggleSplit();
+            requestFocus((n) => n + 1);
+          }}
         >
           <Columns2 size={16} />
         </button>
       </div>
       {tabs.length > 0 && (
-        <div className="termStrip" aria-label="터미널 탭">
+        <div className="termStrip" role="group" aria-label="터미널 탭">
           {tabs.map((t) => (
             <span
               className={
                 t === current ? "current" : t === second ? "secondary" : ""
               }
               key={t.id}
+              ref={t === current ? activeTab : undefined}
             >
               <button
                 aria-pressed={t === current}
                 title={project.path}
-                onClick={() => pick(t.id)}
-                ref={(el) => {
-                  if (el && t === current)
-                    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+                onClick={() => {
+                  pick(t.id);
+                  requestFocus((n) => n + 1);
                 }}
               >
                 <i className={t.exited ? "off" : ""} />
@@ -183,16 +270,35 @@ export function TerminalDock({
       )}
       {current ? (
         <div className="termPanes">
-          {[current, second].map(
-            (t, i) =>
+          {panes.map(
+            (t) =>
               t && (
-                <div className="termColumn" key={t.id}>
+                <div
+                  className="termColumn"
+                  data-active={t === current}
+                  key={t.id}
+                  role="group"
+                  aria-label={label(t)}
+                  onFocus={(event) => {
+                    const input = event.target;
+                    if (
+                      t === current ||
+                      !(input instanceof HTMLTextAreaElement)
+                    )
+                      return;
+                    // A closing dialog may briefly restore focus to the old pane.
+                    queueMicrotask(() => {
+                      if (input.isConnected && document.activeElement === input)
+                        pick(t.id);
+                    });
+                  }}
+                >
                   {second && <small>{label(t)}</small>}
                   <Suspense fallback={<small>터미널 준비 중…</small>}>
                     <Console
                       rendered={control.rendered}
                       id={t.id}
-                      focus={i === 0}
+                      focusRequest={t === current ? focusRequest : undefined}
                       onExit={reload}
                     />
                   </Suspense>

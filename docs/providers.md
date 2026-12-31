@@ -66,6 +66,8 @@ If an event identifies one model, Baton shows it. Otherwise it uses the configur
 
 The structured response includes `tests` alongside `status` and `summary`. Use `passed` or `failed` only for tests executed by this agent during this step. Use `not_run` when tests apply but did not run, or `not_applicable` for steps such as planning. If a required test cannot run, report `blocked` and explain why. Baton accepts older responses without the field and leaves the result unknown.
 
+If an agent reports `status: ok` and `tests: failed` together, Baton blocks the step. This prevents an inconsistent response from marking the run complete or triggering another write. A `fix` verdict still uses the configured repair and recheck path. For read-only reviews, allow the provider to read the required files. A blanket ban on commands can prevent a CLI from inspecting files even when its sandbox permits reading.
+
 The activity panel and CLI label these results as agent reports. They do not prove that the latest files passed an independent check.
 
 ## Add a provider in Go

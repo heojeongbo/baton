@@ -93,7 +93,7 @@ type Backend = {
   ProviderStatus(id: string): Promise<ProviderStatus>;
   Snapshot(selected: string): Promise<string>;
   Previous(id: string, before: number): Promise<Message[]>;
-  Search(query: string): Promise<string[]>;
+  Search(query: string): Promise<{ id: string; index: number }[]>;
   CreateWorktree(id: string, name: string): Promise<string>;
   ChooseProject(): Promise<string>;
   RemoveProject(id: string): Promise<void>;

@@ -14,7 +14,7 @@ Baton is a local macOS workflow runner for Claude Code and Codex. The Wails app 
 | Interactive terminals | `terminal.go`, `terminal_members_darwin.go`, `frontend/src/terminals.tsx`, `frontend/src/console.tsx`, `frontend/src/mermaid-source.ts` | `terminal_test.go` with the `integration` tag |
 | Documents and diagrams | `documents.go`, `frontend/src/documents.tsx`, `frontend/src/prose.tsx` | `documents_test.go`, desktop tests |
 | CLI parsing, live jobs, configuration and tmux | `main_cli.go`, `cli_jobs.go`, [CLI guide](docs/cli.md) | `cli_test.go` with `cli,integration` |
-| Desktop controls | `frontend/src/app.tsx`, `frontend/src/settings.tsx`, `frontend/src/appearance.tsx` | `frontend/tests/desktop.spec.ts` |
+| Desktop controls | `frontend/src/app.tsx`, `frontend/src/feed.tsx`, `frontend/src/reading.ts`, `frontend/src/quick-open.tsx`, `frontend/src/settings.tsx`, `frontend/src/appearance.tsx` | `frontend/tests/desktop.spec.ts` |
 
 Read the specific code and tests before editing. Use [the workspace guide](docs/workspaces.md) for user-facing behavior. Keep the Go binding, the TypeScript bridge, mock responses and documentation consistent.
 

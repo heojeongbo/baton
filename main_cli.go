@@ -82,6 +82,38 @@ func cliConfig(base, dir, explicit string) (Settings, error) {
 	return readSettings(filepath.Join(base, "default.yaml"), true)
 }
 
+type cliLine struct {
+	text string
+	err  error
+}
+
+func readCLILines(ctx context.Context, input io.Reader, lines chan<- cliLine) {
+	defer close(lines)
+	reader := bufio.NewReaderSize(input, bufio.MaxScanTokenSize)
+	for {
+		data, err := reader.ReadSlice('\n')
+		var line cliLine
+		switch {
+		case errors.Is(err, io.EOF) && len(data) == 0:
+			return
+		case err == nil || errors.Is(err, io.EOF):
+			line.text = strings.TrimSpace(string(data))
+		case errors.Is(err, bufio.ErrBufferFull):
+			line.err = errors.New("input line too long. Shorten the request and try again")
+		default:
+			line.err = fmt.Errorf("read CLI input: %w", err)
+		}
+		select {
+		case lines <- line:
+		case <-ctx.Done():
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
 func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -121,6 +153,9 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	}
 	dir, err := filepath.EvalSymlinks(abs)
 	if err != nil || dir == "/" {
+		return errors.New("Check the project folder")
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return errors.New("Check the project folder")
 	}
 	if *tmux {
@@ -284,18 +319,8 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	if err = app.SaveConfig(pid, cfg.Raw); err != nil {
 		return err
 	}
-	lines := make(chan string)
-	go func() {
-		defer close(lines)
-		scanner := bufio.NewScanner(input)
-		for scanner.Scan() {
-			select {
-			case lines <- scanner.Text():
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	lines := make(chan cliLine)
+	go readCLILines(ctx, input, lines)
 	cmd := strings.Join(args, " ")
 	once := len(args) > 0
 	if !once {
@@ -312,7 +337,10 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 				if !ok {
 					return nil
 				}
-				cmd = strings.TrimSpace(line)
+				if line.err != nil {
+					return line.err
+				}
+				cmd = line.text
 			}
 		}
 		mode := *flow
@@ -382,7 +410,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	}
 }
 
-func monitor(ctx context.Context, a *App, id string, lines *chan string, changed <-chan struct{}, out io.Writer) error {
+func monitor(ctx context.Context, a *App, id string, lines *chan cliLine, changed <-chan struct{}, out io.Writer) error {
 	seen := map[string]bool{}
 	last := ""
 	info := cliJob{PID: os.Getpid(), Started: now()}
@@ -418,6 +446,7 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 		}
 		info.Workflow = t.Workflow
 		info.Status = status
+		info.ManualPause = j != nil && t.PauseRequested && !j.approvalPending
 		info.Updated = t.Updated
 		info.Workers = nil
 		var events []string
@@ -456,7 +485,8 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 		if err != nil {
 			return err
 		}
-		if file != nil && (lastRecord.Status != info.Status || !slices.Equal(info.Workers, lastRecord.Workers) || time.Since(written) >= time.Second) {
+		stateChanged := lastRecord.Status != info.Status || lastRecord.ManualPause != info.ManualPause
+		if file != nil && (stateChanged || !slices.Equal(info.Workers, lastRecord.Workers) || time.Since(written) >= time.Second) {
 			if err := writeJobFile(file, info); err != nil {
 				fmt.Fprintln(out, "Live job update failed:", err)
 				file = nil
@@ -482,7 +512,12 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 				fmt.Fprintln(out, terminalText(reason), "Type /resume to continue")
 			}
 			if *lines == nil {
-				a.Control(id, "stop", "")
+				if err := a.Control(id, "stop", ""); err != nil {
+					return fmt.Errorf("stop paused run without input: %w", err)
+				}
+				if info.ManualPause {
+					return errors.New("Stopped because resume input is unavailable")
+				}
 				return errors.New("Stopped because approval input is unavailable")
 			}
 		}
@@ -498,11 +533,14 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 				*lines = nil
 				continue
 			}
-			line = strings.TrimSpace(line)
-			if line == "" {
+			if line.err != nil {
+				*lines = nil
+				return line.err
+			}
+			if line.text == "" {
 				continue
 			}
-			action, rest, _ := strings.Cut(line, " ")
+			action, rest, _ := strings.Cut(line.text, " ")
 			kind := "ask"
 			switch action {
 			case "/help":
@@ -523,10 +561,21 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 					fmt.Fprintln(out, "Command unavailable during a run. Use /ask, /pause, /resume or /stop. Use /exit when idle.")
 					continue
 				}
-				rest = line
+				rest = line.text
 			}
 			if err := a.Control(id, kind, rest); err != nil {
 				fmt.Fprintln(out, err)
+				continue
+			}
+			switch kind {
+			case "ask":
+				fmt.Fprintln(out, "Question queued. Baton will answer before continuing.")
+			case "pause":
+				if status == "paused" {
+					fmt.Fprintln(out, "Already paused. Type /resume to continue.")
+				} else {
+					fmt.Fprintln(out, "Pause requested before the next step.")
+				}
 			}
 		}
 	}

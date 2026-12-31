@@ -17,13 +17,14 @@ import (
 // This record deliberately omits prompts, reports, tool output and full paths.
 // A held file lock, not a timestamp or PID lookup, proves the run is live.
 type cliJob struct {
-	Project  string
-	Workflow string
-	PID      int
-	Started  int64
-	Updated  int64
-	Status   string
-	Workers  []string
+	Project     string
+	Workflow    string
+	PID         int
+	Started     int64
+	Updated     int64
+	Status      string
+	Workers     []string
+	ManualPause bool `json:",omitempty"`
 }
 
 func workerLabel(role, provider, model, effort string) string {
@@ -43,6 +44,11 @@ func (s cliJob) line() string {
 	}
 	if s.Status == "paused" {
 		workers = "awaiting approval"
+		if s.ManualPause {
+			workers = "awaiting /resume"
+		}
+	} else if s.Status == "running" && s.ManualPause {
+		workers += " · pause requested"
 	}
 	elapsed := time.Since(time.UnixMilli(s.Started)).Truncate(time.Second)
 	return terminalText(fmt.Sprintf("%s [%d] · %s · %s · %s · elapsed %s · updated %s", s.Project, s.PID, s.Workflow, s.Status, workers, elapsed, time.UnixMilli(s.Updated).Format("15:04:05")))

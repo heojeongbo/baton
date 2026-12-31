@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   useCallback,
@@ -25,7 +26,6 @@ import {
   ChevronRight,
   Activity as Pulse,
   ArrowUp,
-  ArrowDown,
   Square,
   Pause,
   Play,
@@ -45,7 +45,9 @@ import { api, snapshot, errorText, busy } from "./bridge";
 import { Worktree, Overview } from "./workspace";
 import { useAppearance } from "./appearance";
 import { CatalogRoot, UsageButton, UsageModal } from "./catalog";
-import { Feed } from "./feed";
+import { Feed, type Seek } from "./feed";
+import type { Bookmarks } from "./reading";
+import { QuickOpen } from "./quick-open";
 import { Modal, StatusIcon } from "./ui";
 import { Inspector, type Panel } from "./inspector";
 import { scrollEdges } from "./scroll-edges";
@@ -90,6 +92,18 @@ const presets = [
   },
   { icon: MessageCircle, label: "질문", id: "chat", text: "" },
 ];
+function measureInput(element: HTMLTextAreaElement) {
+  const scroll = element.scrollTop;
+  // Keep the dock from shrinking during measurement. Otherwise the
+  // browser clamps the feed's scroll position while a panel is moving.
+  const container = element.parentElement;
+  if (container) container.style.minHeight = container.offsetHeight + "px";
+  element.style.height = "auto";
+  element.style.height = Math.min(172, element.scrollHeight) + "px";
+  if (container) container.style.removeProperty("min-height");
+  element.scrollTop = scroll;
+}
+
 function sorted(list: Thread[]) {
   return [...list].sort((x, y) => y.updated - x.updated);
 }
@@ -191,10 +205,10 @@ function SidebarProject({
 
 export function App() {
   const appearance = useAppearance();
-  const [state, setState] = useState<State>();
+  const [state, setState] = useState<State & { selected: string }>();
   const [view, setView] = useState(initialView);
   const selectedView = useRef(view);
-  const editRevision = useRef(0);
+  const revisions = useRef(new Map<string, number>());
   function selectView(next: View) {
     selectedView.current = next;
     setView(next);
@@ -213,37 +227,13 @@ export function App() {
   >();
   const [tree, setTree] = useState<Project>();
   const [remove, setRemove] = useState<Project>();
-  const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState(new Set<string>());
-  const [searching, setSearching] = useState(false);
-  useEffect(() => {
-    setMatches(new Set());
-    if (modal !== "search" || !query.trim()) {
-      setSearching(false);
-      return;
-    }
-    let current = true;
-    setSearching(true);
-    const timer = setTimeout(() => {
-      api()
-        .Search(query)
-        .then((ids) => {
-          if (current) setMatches(new Set(ids));
-        })
-        .catch((err) => {
-          if (current) setError(errorText(err));
-        })
-        .finally(() => {
-          if (current) setSearching(false);
-        });
-    }, 200);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [modal, query]);
+  const bookmarks = useRef<Bookmarks>(new Map());
+  const [seek, setSeek] = useState<Seek>();
+  const handled = useCallback(() => setSeek(undefined), []);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [requests, setRequests] = useState<
+    Record<string, { pending: boolean; error?: string }>
+  >({});
   const [defaults, setDefaults] = useState<Settings>();
   useEffect(() => {
     if (modal !== "settings") selectRole(undefined);
@@ -273,36 +263,32 @@ export function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const observeInput = useCallback((node: HTMLTextAreaElement | null) => {
     input.current = node;
+    if (!node) return;
     const disconnect = scrollEdges(node);
+    let width = node.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width !== node.clientWidth) {
+        width = node.clientWidth;
+        measureInput(node);
+      }
+    });
+    observer.observe(node);
     return () => {
+      observer.disconnect();
       disconnect?.();
       input.current = null;
     };
   }, []);
-  const list = useRef<HTMLDivElement>(null);
-  const observeFeed = useCallback((node: HTMLDivElement | null) => {
-    list.current = node;
-    const disconnect = scrollEdges(node);
-    const resize = new ResizeObserver(() => {
-      if (node && pinned.current) node.scrollTop = node.scrollHeight;
-    });
-    if (node?.firstElementChild) resize.observe(node.firstElementChild);
-    return () => {
-      resize.disconnect();
-      disconnect?.();
-      list.current = null;
-    };
-  }, []);
-  const pinned = useRef(true);
   const sequence = useRef(0);
   const refresh = useCallback(
-    async (selected = view.thread) => {
+    async (selected = view.thread, relevant?: () => boolean) => {
       const ticket = ++sequence.current;
       try {
         const s = await snapshot(selected);
-        if (ticket === sequence.current) setState(s);
+        if (ticket === sequence.current && (!relevant || relevant()))
+          setState({ ...s, selected });
       } catch (e) {
-        setError(errorText(e));
+        if (ticket === sequence.current) setError(errorText(e));
       }
     },
     [view.thread],
@@ -318,14 +304,31 @@ export function App() {
   );
   const key = newKey({ project: pid, thread: thread?.id ?? "" });
   const draft = drafts[key] || "";
+  const pending = requests[key]?.pending;
+  const requestError = requests[key]?.error;
+  function requestState(pending: boolean, error?: string) {
+    setRequests((previous) => {
+      const next = { ...previous };
+      if (pending || error) next[key] = { pending, error };
+      else delete next[key];
+      return next;
+    });
+  }
+  const revision = () => revisions.current.get(key) ?? 0;
+  function edited() {
+    revisions.current.set(key, revision() + 1);
+    if (requestError) requestState(false);
+  }
   function setDraft(text: string) {
-    editRevision.current++;
+    edited();
     setDrafts((prev) => ({ ...prev, [key]: text }));
   }
-  function clearSentDraft() {
+  function clearSentDraft(sent: number) {
+    if (revision() !== sent) return;
     setDrafts((prev) => (prev[key] === draft ? { ...prev, [key]: "" } : prev));
   }
-  const config = settings?.id === pid ? settings?.value.config : undefined;
+  const config = settings?.id === pid ? settings.value.config : undefined;
+  const loadingSettings = !!pid && !config;
   const flows = Array.isArray(config?.workflows) ? config.workflows : [];
   const selection = choices[key] ?? thread?.workflow;
   const workflow =
@@ -347,8 +350,13 @@ export function App() {
       })),
   ];
   const chosen = flows.find((w) => w.id === workflow);
-  const flowName = workflow === "chat" ? "질문" : (chosen?.name ?? "개발");
+  const flowName = loadingSettings
+    ? (presets.find((p) => p.id === selection)?.label ?? "설정 읽는 중…")
+    : workflow === "chat"
+      ? "질문"
+      : (chosen?.name ?? "개발");
   const active = busy(thread?.status);
+  const waitingForBody = !!thread && state?.selected !== thread.id;
   const paused = thread?.status === "paused";
   const live = state?.threads.filter((t) => busy(t.status)) || [];
   const [overview, setOverview] = useState(false);
@@ -393,32 +401,15 @@ export function App() {
     if (!state) return;
     localStorage.setItem("baton-view", JSON.stringify(view));
   }, [view, state !== undefined]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = input.current;
     if (!element || terminalActive) return;
-    const measure = () => {
-      element.style.height = "auto";
-      element.style.height = Math.min(172, element.scrollHeight) + "px";
-    };
-    measure();
-    let width = element.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (width !== element.clientWidth) {
-        width = element.clientWidth;
-        measure();
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [draft, key, appearance.view.composer, terminalActive]);
-  useEffect(() => {
-    pinned.current = true;
-    input.current?.focus();
-  }, [key, terminalActive]);
-  useEffect(() => {
-    if (pinned.current)
-      list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [thread?.messages.length, thread?.status, key]);
+    measureInput(element);
+  }, [draft, key, appearance.view.composer, terminalActive, waitingForBody]);
+  useLayoutEffect(() => {
+    if (!document.querySelector("dialog[open]"))
+      input.current?.focus({ preventScroll: true });
+  }, [key, terminalActive, waitingForBody]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -429,6 +420,8 @@ export function App() {
         if (!document.querySelector("dialog[open]")) setPanel(undefined);
       }
       if (!e.metaKey || document.querySelector("dialog[open]")) return;
+      if (["o", "j", "u", "k", "n", "b", ","].includes(e.key.toLowerCase()))
+        setMenu(undefined);
       if (pid && e.key.toLowerCase() === "o") {
         e.preventDefault();
         setModal("documents");
@@ -448,18 +441,17 @@ export function App() {
         e.preventDefault();
         setOverview(true);
       }
-      if (e.key === "k") {
+      if (e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setQuery("");
         setModal("search");
       }
       if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         go({ project: pid, thread: "" });
       }
-      if (e.key === "b") {
+      if (e.key.toLowerCase() === "b") {
         e.preventDefault();
-        if (panel && matchMedia("(max-width:1040px)").matches) {
+        if (visiblePanel && matchMedia("(max-width:1040px)").matches) {
           setPanel(undefined);
           setSide(true);
         } else setSide((v) => !v);
@@ -471,7 +463,7 @@ export function App() {
     }
     document.addEventListener("keydown", keys);
     return () => document.removeEventListener("keydown", keys);
-  }, [pid, panel, menu]);
+  }, [pid, visiblePanel, menu]);
   useEffect(
     () =>
       window.runtime?.EventsOn("baton:open", (project, thread) => {
@@ -484,7 +476,8 @@ export function App() {
       }),
     [],
   );
-  function go(v: View) {
+  function go(v: View, index?: number) {
+    setSeek(index === undefined ? undefined : { id: v.thread, index });
     terminals.show(false);
     selectView(v);
     setError("");
@@ -510,20 +503,24 @@ export function App() {
   }
   async function action(kind: string, text = "") {
     if (!thread || pending) return;
-    setPending(true);
+    requestState(true);
+    const sent = revision();
     setError("");
     try {
       await api().Control(thread.id, kind, text);
-      if (text) clearSentDraft();
+      if (text) {
+        clearSentDraft(sent);
+        if (selectedView.current === view && revision() === sent)
+          setSeek({ id: thread.id, index: "latest" });
+      }
       await refresh(selectedView.current.thread);
+      requestState(false);
     } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setPending(false);
+      requestState(false, errorText(e));
     }
   }
   function pick(id: string) {
-    editRevision.current++;
+    edited();
     setChoices((p) => ({ ...p, [key]: id }));
     setMenu(undefined);
     input.current?.focus();
@@ -589,31 +586,35 @@ export function App() {
       await action(paused && intent === "approve" ? "resume" : "ask", draft);
       return;
     }
+    if (loadingSettings) return;
     if (!chosen && workflow !== "chat") {
       setModal("settings");
       return;
     }
-    setPending(true);
+    requestState(true);
     setError("");
     setMenu(undefined);
     try {
-      const revision = editRevision.current;
+      const sent = revision();
       const id = await api().Start(pid, thread?.id || "", workflow, draft);
-      clearSentDraft();
+      clearSentDraft(sent);
       // A slow launch must not take over a different chat or hide a new draft.
       const stillHere = () =>
-        selectedView.current === view && editRevision.current === revision;
-      await refresh(stillHere() ? id : selectedView.current.thread);
-      if (!stillHere()) return;
+        selectedView.current === view && revision() === sent;
+      if (stillHere()) await refresh(id, stillHere);
+      if (!stillHere()) {
+        await refresh(selectedView.current.thread);
+        requestState(false);
+        return;
+      }
+      requestState(false);
       const next = { project: pid, thread: id };
       setChoices((p) => ({ ...p, [newKey(next)]: workflow }));
-      pinned.current = true;
+      setSeek({ id, index: "latest" });
       selectView(next);
       if (workflow !== "chat") setPanel("activity");
     } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setPending(false);
+      requestState(false, errorText(e));
     }
   }
   const toggle = (p: Panel) => {
@@ -762,33 +763,42 @@ export function App() {
             }
           }}
         />
-        {slash ? (
-          <div role="status" className="dispatchHint">
-            {command ? command + " · 로컬 명령" : "알 수 없는 명령 · /help"} ·
-            모델에 전송되지 않습니다
-          </div>
-        ) : (
-          !!draft.trim() &&
-          !active &&
-          role &&
-          roleSummary && (
-            <button
-              type="button"
-              className="dispatchHint"
-              title={roleSummary}
-              aria-label={role + " 설정 열기 · " + roleSummary}
-              onClick={(e) => {
-                e.stopPropagation();
-                selectRole(role);
-                setModal("settings");
-              }}
-            >
-              <Settings2 size={13} />
-              <span>{roleSummary}</span>
-              <ChevronRight size={13} />
-            </button>
-          )
-        )}
+        <div className="dispatchSlot">
+          {slash ? (
+            <div role="status" className="dispatchHint">
+              {command ? command + " · 로컬 명령" : "알 수 없는 명령 · /help"} ·
+              모델에 전송되지 않습니다
+            </div>
+          ) : active ? (
+            <div className="dispatchHint">
+              <MessageCircle size={13} />
+              <span>
+                {paused
+                  ? "Enter로 질문 · 계속 버튼으로 승인"
+                  : "현재 단계가 끝나면 읽기 전용으로 답합니다"}
+              </span>
+            </div>
+          ) : (
+            role &&
+            roleSummary && (
+              <button
+                type="button"
+                className="dispatchHint"
+                title={roleSummary}
+                aria-label={role + " 설정 열기 · " + roleSummary}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  selectRole(role);
+                  setModal("settings");
+                }}
+              >
+                <Settings2 size={13} />
+                <span>{roleSummary}</span>
+                <ChevronRight size={13} />
+              </button>
+            )
+          )}
+        </div>
         <div className="composeBar">
           <div className="anchor">
             <button
@@ -833,7 +843,7 @@ export function App() {
               onClick={() =>
                 setMenu(menu === "workflow" ? undefined : "workflow")
               }
-              disabled={active || !pid}
+              disabled={active || !pid || loadingSettings}
             >
               <SlidersHorizontal size={15} />
               <span>{flowName}</span>
@@ -867,6 +877,7 @@ export function App() {
             title={sendLabel}
             disabled={
               pending ||
+              (!slash && !active && loadingSettings) ||
               (!draft.trim() && !paused) ||
               thread?.status === "stopping"
             }
@@ -888,6 +899,12 @@ export function App() {
 
   let body: ReactNode;
   if (!state) body = <div className="empty">Baton을 시작하는 중…</div>;
+  else if (waitingForBody)
+    body = (
+      <div className="empty" role="status">
+        대화 여는 중…
+      </div>
+    );
   else if (!thread)
     body = (
       <div className="landing">
@@ -926,52 +943,24 @@ export function App() {
     );
   else
     body = (
-      <>
-        <div
-          key={thread.id + "/" + (thread.older || 0)}
-          className="messages"
-          ref={observeFeed}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            pinned.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 88;
-          }}
-        >
-          <Feed
-            key={thread.id + "/" + (thread.older || 0)}
-            thread={thread}
-            container={list}
-            reportError={setError}
-          />
-        </div>
-        <div className="dock">
-          <button
-            className="jump"
-            aria-label="최신 메시지로 이동"
-            onClick={() => {
-              const feed = list.current;
-              if (feed)
-                feed.scrollTo({
-                  top: feed.scrollHeight,
-                  behavior: matchMedia("(prefers-reduced-motion: reduce)")
-                    .matches
-                    ? "instant"
-                    : "smooth",
-                });
-            }}
-          >
-            <ArrowDown size={18} />
-          </button>
-          {composer}
-          <small>
-            {paused
-              ? "Enter는 질문만 보냅니다. 추가 지시와 함께 승인하려면 계속을 누르세요."
-              : active
-                ? "질문을 보내면 현재 단계가 끝난 뒤 답하고 다음 단계를 기다립니다."
-                : "Enter로 보내기 · Shift + Enter로 줄바꿈"}
-          </small>
-        </div>
-      </>
+      <Feed
+        key={thread.id}
+        thread={thread}
+        bookmarks={bookmarks}
+        reportError={setError}
+        pageSize={state.page_size}
+        seek={seek}
+        handled={handled}
+      >
+        {composer}
+        <small>
+          {paused
+            ? "Enter는 질문만 보냅니다. 추가 지시와 함께 승인하려면 계속을 누르세요."
+            : active
+              ? "질문을 보내면 현재 단계가 끝난 뒤 답하고 다음 단계를 기다립니다."
+              : "Enter로 보내기 · Shift + Enter로 줄바꿈"}
+        </small>
+      </Feed>
     );
   return (
     <CatalogRoot catalog={state?.catalog}>
@@ -983,100 +972,97 @@ export function App() {
         }
       >
         {menu && <div className="dismiss" onClick={() => setMenu(undefined)} />}
-        {side && (
-          <aside className="sidebar">
-            <div className="traffic drag">
-              <button
-                aria-label="사이드바 접기"
-                className="icon"
-                title="사이드바 접기  ⌘B"
-                onClick={() => setSide(false)}
-              >
-                <PanelLeft />
-              </button>
-            </div>
-            <nav>
-              <button onClick={() => go({ project: pid, thread: "" })}>
-                <SquarePen />새 대화<kbd>⌘N</kbd>
-              </button>
-              <button
-                onClick={() => {
-                  setModal("search");
-                  setQuery("");
-                }}
-              >
-                <Search />
-                대화 검색<kbd>⌘K</kbd>
-              </button>
-              <button onClick={() => setOverview(true)}>
-                <PanelsTopLeft />
-                실행 현황
-                {live.length > 0 && (
-                  <small className="liveCount">{live.length}</small>
-                )}
-              </button>
-            </nav>
-            {state && (
-              <ProjectGroups
-                projects={state.projects}
-                selected={pid}
-                threads={state.threads}
-                add={() => void add()}
-                renderProject={(p) => (
-                  <SidebarProject
-                    key={p.id}
-                    project={p}
-                    view={{ project: pid, thread: thread?.id || "" }}
-                    threads={sorted(
-                      state.threads.filter((t) => t.project === p.id),
-                    )}
-                    go={go}
-                    remove={() => setRemove(p)}
-                    create={() => setTree(p)}
-                  />
-                )}
-              />
-            )}
+        <aside className="sidebar" inert={!side}>
+          <div className="traffic drag">
             <button
-              className="pluginLauncher"
-              onClick={() => setModal("plugins")}
+              aria-label="사이드바 접기"
+              className="icon"
+              title="사이드바 접기  ⌘B"
+              onClick={() => setSide(false)}
             >
-              <Puzzle size={16} />
-              플러그인과 Chrome
-              <ChevronRight size={14} />
+              <PanelLeft />
             </button>
-            <UsageButton open={() => setModal("usage")} />
-            <div className="sideFooter">
-              <button
-                className="identity"
-                title="사용 방법"
-                onClick={() => setModal("help")}
-              >
-                <img src={icon} alt="" />
-                <span>
-                  <b className="wordmark">Baton</b>
-                  <small>개인 워크스페이스</small>
-                </span>
-              </button>
-              <button
-                aria-label="글꼴과 크기"
-                title="글꼴과 크기"
-                className="icon"
-                onClick={appearance.open}
-              >
-                <Type size={17} />
-              </button>
-              <button
-                className="icon"
-                aria-label="새 프로젝트 기본 설정"
-                title="새 프로젝트 기본 설정"
-                onClick={() => setModal("defaults")}
-              >
-                <Settings2 />
-              </button>
-            </div>
-          </aside>
-        )}
+          </div>
+          <nav>
+            <button onClick={() => go({ project: pid, thread: "" })}>
+              <SquarePen />새 대화<kbd>⌘N</kbd>
+            </button>
+            <button
+              onClick={() => {
+                setModal("search");
+              }}
+            >
+              <Search />
+              대화 검색<kbd>⌘K</kbd>
+            </button>
+            <button onClick={() => setOverview(true)}>
+              <PanelsTopLeft />
+              실행 현황
+              {live.length > 0 && (
+                <small className="liveCount">{live.length}</small>
+              )}
+            </button>
+          </nav>
+          {state && (
+            <ProjectGroups
+              projects={state.projects}
+              selected={pid}
+              threads={state.threads}
+              add={() => void add()}
+              renderProject={(p) => (
+                <SidebarProject
+                  key={p.id}
+                  project={p}
+                  view={{ project: pid, thread: thread?.id || "" }}
+                  threads={sorted(
+                    state.threads.filter((t) => t.project === p.id),
+                  )}
+                  go={go}
+                  remove={() => setRemove(p)}
+                  create={() => setTree(p)}
+                />
+              )}
+            />
+          )}
+          <button
+            className="pluginLauncher"
+            onClick={() => setModal("plugins")}
+          >
+            <Puzzle size={16} />
+            플러그인과 Chrome
+            <ChevronRight size={14} />
+          </button>
+          <UsageButton open={() => setModal("usage")} />
+          <div className="sideFooter">
+            <button
+              className="identity"
+              title="사용 방법"
+              onClick={() => setModal("help")}
+            >
+              <img src={icon} alt="" />
+              <span>
+                <b className="wordmark">Baton</b>
+                <small>개인 워크스페이스</small>
+              </span>
+            </button>
+            <button
+              aria-label="글꼴과 크기"
+              title="글꼴과 크기"
+              className="icon"
+              onClick={appearance.open}
+            >
+              <Type size={17} />
+            </button>
+            <button
+              className="icon"
+              aria-label="새 프로젝트 기본 설정"
+              title="새 프로젝트 기본 설정"
+              onClick={() => setModal("defaults")}
+            >
+              <Settings2 />
+            </button>
+          </div>
+        </aside>
         <main>
           <div className="top drag">
             {(!side || visiblePanel) && (
@@ -1175,20 +1161,22 @@ export function App() {
             body
           )}
         </main>
-        {visiblePanel && project && (
-          <Inspector
-            key={key}
-            panel={visiblePanel}
-            setPanel={setPanel}
-            thread={thread}
-            project={project}
-            config={config}
-            workflow={chosen}
-            edit={() => setModal("settings")}
-            usageOpen={() => setModal("usage")}
-            prepare={prepare}
-          />
-        )}
+        <div className={"panelRail " + (visiblePanel ?? "")}>
+          {visiblePanel && project && (
+            <Inspector
+              key={key}
+              panel={visiblePanel}
+              setPanel={setPanel}
+              thread={thread}
+              project={project}
+              config={config}
+              workflow={chosen}
+              edit={() => setModal("settings")}
+              usageOpen={() => setModal("usage")}
+              prepare={prepare}
+            />
+          )}
+        </div>
         {appearance.dialog}
         {modal === "documents" && project && (
           <Suspense fallback={<div className="toast">문서 열기…</div>}>
@@ -1234,52 +1222,26 @@ export function App() {
               project={project}
               close={() => setModal(undefined)}
               saved={() => {
+                setSettings(undefined);
                 setReload((v) => v + 1);
                 setModal(undefined);
               }}
             />
           </Suspense>
         )}
-        {modal === "search" && (
-          <Modal title="대화 검색" close={() => setModal(undefined)}>
-            <div ref={scrollEdges} className="modalBody">
-              <input
-                autoFocus
-                className="search"
-                placeholder="프로젝트 또는 대화 내용 검색"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              {sorted(state?.threads ?? [])
-                .filter(
-                  (t) =>
-                    matches.has(t.id) ||
-                    [
-                      state?.projects.find((p) => p.id === t.project)?.name ??
-                        "",
-                      t.title,
-                    ].some((s) =>
-                      s.toLowerCase().includes(query.toLowerCase()),
-                    ),
-                )
-                .map((t) => (
-                  <button
-                    className="result"
-                    key={t.id}
-                    onClick={() => go({ project: t.project, thread: t.id })}
-                  >
-                    <MessageCircle size={16} />
-                    <span>{t.title}</span>
-                    <small>
-                      {state?.projects.find((p) => p.id === t.project)?.name}
-                    </small>
-                  </button>
-                ))}
-              <div className="noResults">
-                {searching ? "검색 중…" : "일치하는 대화가 없습니다."}
-              </div>
-            </div>
-          </Modal>
+        {modal === "search" && state && (
+          <QuickOpen
+            state={state}
+            terminals={terminals.items}
+            close={() => setModal(undefined)}
+            open={({ project, thread, index, terminal }) => {
+              go({ project, thread }, index);
+              if (terminal) {
+                terminals.pick(terminal, project);
+                terminals.show(true);
+              }
+            }}
+          />
         )}
         {overview && state && (
           <Overview state={state} close={() => setOverview(false)} open={go} />
@@ -1374,7 +1336,10 @@ export function App() {
               <p>
                 ⌘⇧U 사용량과 한도 · /usage · /status · /font · /settings · /help
               </p>
-              <p>⌘N 새 대화　⌘K 검색　⌘U 실행 현황　⌘B 사이드바　⌘, 설정</p>
+              <p>
+                ⌘N 새 대화　⌘K 대화·프로젝트·터미널 검색　⌘U 실행 현황　⌘B
+                사이드바　⌘, 설정
+              </p>
               {state &&
                 Object.entries(state.providers).map(([key, ok]) => (
                   <p key={key}>
@@ -1385,19 +1350,27 @@ export function App() {
             </div>
           </Modal>
         )}
-        {(error || state?.warning) && (
+        {(error || requestError || state?.warning) && (
           <div role="alert" className="toast">
-            {error || state?.warning}
+            {error || requestError || state?.warning}
             <button
               aria-label="다시 확인"
               onClick={() => {
                 setError("");
+                if (requestError) requestState(false);
+                if (loadingSettings) setReload((v) => v + 1);
                 void refresh();
               }}
             >
               <RefreshCw size={14} />
             </button>
-            <button aria-label="알림 닫기" onClick={() => setError("")}>
+            <button
+              aria-label="알림 닫기"
+              onClick={() => {
+                setError("");
+                if (requestError) requestState(false);
+              }}
+            >
               <X size={15} />
             </button>
           </div>

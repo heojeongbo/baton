@@ -53,7 +53,7 @@ func TestHistoryMigrationSearchAndRemoval(t *testing.T) {
 		t.Fatal("history changed across pagination")
 	}
 	matches, err := reopened.Search("NEEDLE")
-	if err != nil || !slices.Equal(matches, []string{"t0"}) {
+	if err != nil || !slices.Equal(matches, []SearchHit{{ID: "t0", Index: 8}}) {
 		t.Fatalf("search %v %v", matches, err)
 	}
 	if _, err := reopened.Previous("../t0", pageSize); err == nil {
@@ -71,6 +71,31 @@ func TestHistoryMigrationSearchAndRemoval(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("removed project kept history: %v", err)
+	}
+}
+
+func TestSearchNewestPositionAcrossArchive(t *testing.T) {
+	t.Parallel()
+	a := &App{dir: t.TempDir(), state: historyFixture(2, 3*pageSize), notify: func() {}}
+	for _, i := range []int{0, pageSize, 2*pageSize - 1} {
+		a.state.Threads[0].Messages[i].Text = "Repeated term"
+	}
+	a.state.Threads[1].Messages[2*pageSize].Text = "repeated TERM"
+	want := []SearchHit{{"t0", 2*pageSize - 1}, {"t1", 2 * pageSize}}
+	for _, archived := range []bool{false, true} {
+		if archived {
+			if err := a.archive(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := a.Search("  repeated term ")
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("archived=%v: got %v, %v", archived, got, err)
+		}
+		empty, err := a.Search(" \n ")
+		if err != nil || len(empty) != 0 {
+			t.Fatalf("empty query: %v, %v", empty, err)
+		}
 	}
 }
 

@@ -21,6 +21,7 @@ test.beforeEach(async ({ page }) => {
           }
         ).parseSavedConfig(value);
       const state: State = {
+        page_size: 24,
         projects: [],
         threads: [],
         providers: { claude: true, codex: true },
@@ -212,8 +213,15 @@ test.beforeEach(async ({ page }) => {
             Previous: async () => [{ role: "user", text: "이전 질문" }],
             Search: async (query) =>
               state.threads
-                .filter((t) => t.messages.some((m) => m.text.includes(query)))
-                .map((t) => t.id),
+                .map((t) => ({
+                  id: t.id,
+                  index: t.messages
+                    .map((m) =>
+                      m.text.toLowerCase().includes(query.trim().toLowerCase()),
+                    )
+                    .lastIndexOf(true),
+                }))
+                .filter((hit) => hit.index >= 0),
             ChooseProject: async () => {
               const p: Project = {
                 id: "p" + selected,
@@ -790,7 +798,7 @@ test("Enter asks while paused and only the approval button resumes with guidance
   await expect(button("일시정지")).toBeVisible();
 });
 
-test("late launch responses preserve navigation and edits made in flight", async ({
+test("late launch responses preserve navigation and a draft retyped in flight", async ({
   page,
 }) => {
   const button = (name: string) =>
@@ -814,14 +822,15 @@ test("late launch responses preserve navigation and edits made in flight", async
   await box.fill("Run in Atlas");
   await box.press("Enter");
   await expect(button("보내기")).toBeDisabled();
-  await box.fill("New Atlas draft");
+  await box.fill("");
+  await box.fill("Run in Atlas");
   await button("Orbit").first().click();
   await expect(button("작업 프로젝트 선택")).toContainText("Orbit");
   await page.evaluate(() => window.dispatchEvent(new Event("finish-start")));
   await expect(page.locator(".thread")).toHaveCount(1);
   await expect(button("작업 프로젝트 선택")).toContainText("Orbit");
   await page.locator(".projectRow .pick").first().click();
-  await expect(box).toHaveValue("New Atlas draft");
+  await expect(box).toHaveValue("Run in Atlas");
 });
 
 test("desktop commands work before adding a project and command typos never launch jobs", async ({
@@ -1326,4 +1335,570 @@ test("a registered role can join the review and changing the implementation prov
     page.getByLabel("build implement 권한", { exact: true }),
   ).toHaveValue("write");
   await expect(page.getByText(/observer \(plan\)/)).toBeVisible();
+});
+async function openReaderFixture(page: import("@playwright/test").Page) {
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    const snapshot = app.Snapshot;
+    const rows: Thread["messages"] = Array.from({ length: 47 }, (_, i) => ({
+      role: "user",
+      text: "Message " + (i + 1) + "\nBuild notes\nMore context",
+    }));
+    let archived = 0;
+    window.addEventListener(
+      "roll-history",
+      () => {
+        rows.push({ role: "user", text: "Message 48" });
+        archived = 24;
+      },
+      { once: true },
+    );
+    app.Previous = async () => rows.slice(0, archived);
+    app.Snapshot = async (id) => {
+      const data: State = JSON.parse(await snapshot(id));
+      const selected = data.threads.find((item) => item.id === id);
+      if (selected) {
+        selected.messages = rows.slice(archived);
+        selected.older = archived;
+      }
+      return JSON.stringify(data);
+    };
+  });
+  const input = page.getByLabel("메시지", { exact: true });
+  await input.fill("Review yesterday's build");
+  await input.press("Enter");
+  const list = page.locator(".messages");
+  const distance = () =>
+    list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect(page.getByText("Message 47")).toBeInViewport();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  const anchor = page.getByText("Message 37");
+  async function readHistory() {
+    await anchor.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(page.getByLabel("최신 메시지로 이동")).toBeVisible();
+  }
+  return { input, distance, anchor, readHistory };
+}
+
+test("follow the latest message as the editor and window resize", async ({
+  page,
+}) => {
+  const { input, distance } = await openReaderFixture(page);
+  await input.fill("Can you explain?\n".repeat(10));
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1320, height: 662 });
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+});
+
+test("stay on the same message across terminal and conversation switches", async ({
+  page,
+}) => {
+  const { anchor, readHistory } = await openReaderFixture(page);
+  await readHistory();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".messages")).not.toBeVisible();
+  await page.keyboard.press("Meta+j");
+  await expect(anchor).toBeInViewport();
+  await page.keyboard.press("Meta+n");
+  await expect(page.locator(".messages")).not.toBeVisible();
+  await page.locator(".thread").first().click();
+  await expect(anchor).toBeInViewport();
+});
+
+test("archiving the live history page retains the message being read", async ({
+  page,
+}) => {
+  const { anchor, readHistory } = await openReaderFixture(page);
+  await readHistory();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("roll-history"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByText("Message 48")).toBeAttached();
+  await expect(anchor).toBeInViewport();
+});
+test("loading earlier Markdown does not shift the first visible message after lazy rendering", async ({
+  page,
+}) => {
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await page.evaluate(() => {
+    window.go.main.App.Previous = async () =>
+      Array.from({ length: 24 }, (_, i) => ({
+        role: "assistant",
+        text: "## History " + (i + 1) + "\n\n- first\n- second\n- third",
+      }));
+    const snapshot = window.go.main.App.Snapshot;
+    window.go.main.App.Snapshot = async (id) => {
+      const data: State = JSON.parse(await snapshot(id));
+      const t = data.threads.find((item) => item.id === id);
+      if (t) {
+        t.older = 24;
+        t.messages = Array.from({ length: 24 }, (_, i) => ({
+          role: "user",
+          text: "Message " + (25 + i),
+        }));
+      }
+      return JSON.stringify(data);
+    };
+  });
+  const input = page.getByLabel("메시지", { exact: true });
+  await input.fill("Inspect the build");
+  await input.press("Enter");
+  await expect(page.getByText("Message 48")).toBeInViewport();
+  const previous = page.getByRole("button", { name: "이전 메시지 보기" });
+  await previous.scrollIntoViewIfNeeded();
+  await page.locator(".messages").evaluate((el) => (el.scrollTop = 0));
+  const anchor = page.getByText("Message 25");
+  await expect(anchor).toBeInViewport();
+  const y = () => anchor.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await y();
+  await previous.click();
+  await expect(
+    page.getByRole("heading", { name: "History 24" }),
+  ).toBeAttached();
+  await expect.poll(async () => Math.abs((await y()) - before)).toBeLessThan(2);
+});
+
+test("splits retain pane positions and keyboard routing across project switches", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const headers = page.locator(".termColumn > small");
+  const toggle = button("분할 보기");
+  await page.evaluate(() => {
+    window.go.main.App.WriteTerminal = async (id, text) => {
+      document.body.dataset.key = id + text;
+    };
+  });
+  await button("새 프로젝트").click();
+  await button("터미널").click();
+  await button("셸 새 탭").click();
+  await button("Codex 새 탭").click();
+  await button("Claude Code 새 탭").click();
+  await toggle.click();
+  await expect(headers).toHaveText(["Claude Code 3", "Codex 2"]);
+  await page.keyboard.press("a");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s3a");
+  await button("셸 1").click();
+  await button("Codex 2").click();
+  await expect(headers).toHaveText(["셸 1", "Codex 2"]);
+  await page.keyboard.press("b");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s2b");
+  await page.locator(".termColumn .xterm-screen").first().click();
+  await expect(button("셸 1")).toHaveAttribute("aria-pressed", "true");
+  await button("대화로").click();
+  await button("새 프로젝트").click();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".termEmpty")).toContainText("Orbit");
+  await page.locator(".projectRow .pick").first().click();
+  await page.keyboard.press("Meta+j");
+  await expect(headers).toHaveText(["셸 1", "Codex 2"]);
+  await expect(button("셸 1")).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await button("셸 1").click();
+  await page.keyboard.press("c");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s1c");
+  await button("셸 1 닫기").click();
+  await button("종료하고 닫기").click();
+  await expect(button("Codex 1")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("refreshing another view does not scroll back to the selected terminal", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 840, height: 600 });
+  await button("새 프로젝트").click();
+  await button("터미널").click();
+  for (let i = 0; i < 9; i++) await button("Claude Code 새 탭").click();
+  const strip = page.locator(".termStrip");
+  await expect(strip.locator("span")).toHaveCount(9);
+  await expect
+    .poll(() => strip.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
+  await strip.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await page.keyboard.press("Meta+k");
+  await expect(page.locator("input.search")).toBeFocused();
+  expect(await strip.evaluate((el) => el.scrollLeft)).toBe(0);
+});
+
+test("a delayed terminal launch cannot block another project or leak its error", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.evaluate(() => {
+    const open = window.go.main.App.OpenTerminal;
+    window.go.main.App.OpenTerminal = async (...args) => {
+      if (args[0] !== "p0") return open(...args);
+      await new Promise<void>((resolve) =>
+        window.addEventListener("reject-open", () => resolve(), { once: true }),
+      );
+      throw Error("Atlas launch failed");
+    };
+  });
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("셸 새 탭").click();
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await expect(btn("셸 새 탭")).toBeEnabled();
+  await btn("셸 새 탭").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await page.evaluate(() => window.dispatchEvent(new Event("reject-open")));
+  await expect(page.locator(".termDock")).not.toContainText(
+    "Atlas launch failed",
+  );
+  await page.locator(".projectRow .pick").first().click();
+  await btn("터미널").click();
+  await expect(page.locator(".termDock")).toContainText("Atlas launch failed");
+});
+
+test("temporary terminal read failures recover without blind input", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.evaluate(() => {
+    const read = window.go.main.App.ReadTerminal;
+    let attempts = 0;
+    const resume = new Promise<void>((resolve) =>
+      window.addEventListener("resume-read", () => resolve(), { once: true }),
+    );
+    window.go.main.App.ReadTerminal = async (id, offset) => {
+      if (++attempts === 1) throw Error("Connection interrupted");
+      if (attempts === 2) await resume;
+      return read(id, offset);
+    };
+    window.go.main.App.WriteTerminal = async (id, text) => {
+      document.body.dataset.key = id + text;
+    };
+  });
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("셸 새 탭").click();
+  await expect(page.locator(".ptyPane")).toContainText(
+    "Connection interrupted",
+  );
+  await page.keyboard.press("a");
+  await page.evaluate(() => window.dispatchEvent(new Event("resume-read")));
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await expect(page.locator(".ptyPane .warning")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-key", "s1a");
+  await page.keyboard.press("b");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s1b");
+});
+test("quick open reaches an empty project and an existing terminal with the keyboard", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await page.keyboard.press("Meta+j");
+  await btn("셸 새 탭").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await btn("새 프로젝트").click();
+  const search = page.getByRole("combobox", {
+    name: "대화, 프로젝트, 터미널 검색",
+  });
+  await page.keyboard.press("Meta+k");
+  await search.fill("  /atlas ");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(btn("작업 프로젝트 선택")).toContainText("Atlas");
+  await page.keyboard.press("Meta+k");
+  await search.fill("Orbit");
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await expect(btn("작업 프로젝트 선택")).toContainText("Orbit");
+  await page.keyboard.press("Meta+k");
+  await search.fill("shell");
+  await expect(page.getByRole("option")).toContainText("셸 1");
+  await search.press("Enter");
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await expect(page.locator(".projectRow.selected")).toContainText("Atlas");
+});
+
+test("quick open locates an archived hit without reading intervening pages", async ({
+  page,
+}) => {
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    const original = app.Snapshot;
+    app.Snapshot = async (id) => {
+      const state: State = JSON.parse(await original(id));
+      const t = state.threads.find((t) => t.id === id);
+      if (t) {
+        t.older = 2400;
+        t.messages = Array.from({ length: 30 }, (_, i) => ({
+          role: "user",
+          text: "Recent " + i,
+        }));
+      }
+      return JSON.stringify(state);
+    };
+    app.Search = async () => [{ id: "tp0", index: 31 }];
+    app.Previous = async (_, end) => {
+      document.body.dataset.offsets =
+        (document.body.dataset.offsets || "") + end + ",";
+      return Array.from({ length: 24 }, (_, i) => ({
+        role: "user",
+        text:
+          i + end - 24 === 31 ? "archived cue" : "Archived " + (i + end - 24),
+      }));
+    };
+  });
+  const input = page.getByLabel("메시지", { exact: true });
+  await input.fill("Release notes");
+  await input.press("Enter");
+  await expect(page.getByText("Recent 29")).toBeInViewport();
+  await page.keyboard.press("Meta+n");
+  await page.keyboard.press("Meta+k");
+  const search = page.locator("input.search");
+  await search.fill("archived cue");
+  await expect(page.getByRole("option")).toContainText("Release notes");
+  await search.press("Enter");
+  const hit = page.getByText("archived cue", { exact: true });
+  await expect(hit).toBeInViewport();
+  await expect(hit).toHaveAttribute("data-hit", "true");
+  await expect(page.locator("body")).toHaveAttribute("data-offsets", "48,");
+  await page.getByLabel("최신 메시지로 이동").click();
+  await expect(page.getByText("Recent 29")).toBeInViewport();
+});
+
+test("no first-keystroke layout shift, stale menu or unintentional terminal shortcut", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 840, height: 600 });
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "계획만", exact: true }),
+  ).toBeVisible();
+  const input = page.getByLabel("메시지", { exact: true });
+  const y = () =>
+    page
+      .locator(".landing .puppy,.composer textarea,.composer .send")
+      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().y));
+  const first = await y();
+  await input.fill("a");
+  expect(await y()).toEqual(first);
+  await input.fill("/terminal");
+  expect(await y()).toEqual(first);
+  await page.getByLabel("워크플로 선택", { exact: true }).click();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".dismiss")).toHaveCount(0);
+  await page.getByLabel("셸 새 탭").click();
+  await expect(page.locator(".xterm-rows")).toContainText("Session s1");
+  await page.keyboard.press("Meta+j");
+  await expect(input).toHaveValue("/terminal");
+});
+
+test("pending launches and errors belong only to the initiating conversation", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("새 프로젝트").click();
+  await btn("새 프로젝트").click();
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    app.Start = async () => {
+      await new Promise<void>((resolve) =>
+        window.addEventListener("reject-launch", () => resolve(), {
+          once: true,
+        }),
+      );
+      throw Error("Orbit failed");
+    };
+  });
+  const input = page.getByLabel("메시지", { exact: true });
+  await input.fill("orbit request");
+  await input.press("Enter");
+  await expect(btn("보내기")).toBeDisabled();
+  await page.locator(".projectRow .pick").first().click();
+  await input.fill("atlas draft");
+  await expect(btn("보내기")).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("reject-launch")));
+  await page.locator(".projectRow .pick").last().click();
+  await expect(page.getByRole("alert")).toContainText("Orbit failed");
+  await expect(input).toHaveValue("orbit request");
+  await page.locator(".projectRow .pick").first().click();
+  await expect(input).toHaveValue("atlas draft");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a programmatic scroll tracks new layout, respects reduced motion and stops for the user", async ({
+  page,
+}) => {
+  const { readHistory, input, distance } = await openReaderFixture(page);
+  await readHistory();
+  await page.getByLabel("최신 메시지로 이동").click();
+  await input.fill("Added guidance\n".repeat(10));
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await readHistory();
+  await page.getByLabel("최신 메시지로 이동").click();
+  const list = page.locator(".messages");
+  await list.dispatchEvent("wheel", { deltaY: -300 });
+  await list.evaluate((el) => (el.scrollTop = 300));
+  await expect.poll(distance).toBeGreaterThan(100);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByLabel("최신 메시지로 이동").click();
+  expect(await distance()).toBeLessThanOrEqual(1);
+});
+
+test("quick open targets the selected split pane for keyboard input", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.evaluate(() => {
+    window.go.main.App.WriteTerminal = async (id, text) => {
+      document.body.dataset.key = id + text;
+    };
+  });
+  await btn("새 프로젝트").click();
+  await btn("터미널").click();
+  await btn("셸 새 탭").click();
+  await btn("Codex 새 탭").click();
+  await btn("분할 보기").click();
+  await expect(
+    page.locator(".termColumn .xterm-helper-textarea").first(),
+  ).toBeFocused();
+  await page.keyboard.press("Meta+k");
+  await page.locator("input.search").fill("셸 1");
+  await page.keyboard.press("Enter");
+  await expect(btn("셸 1")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("e");
+  await expect(page.locator("body")).toHaveAttribute("data-key", "s1e");
+});
+
+async function openArchivedHistory(page: import("@playwright/test").Page) {
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await page.evaluate(() => {
+    const app = window.go.main.App,
+      old = app.Snapshot;
+    app.Snapshot = async (id) => {
+      const state: State = JSON.parse(await old(id));
+      const t = state.threads.find((t) => t.id === id);
+      if (t) {
+        t.older = 72;
+        t.messages = Array.from({ length: 25 }, (_, i) => ({
+          role: "user",
+          text: "Tail " + (i + 73) + "\nBuild assessment\nMore text",
+        }));
+      }
+      return JSON.stringify(state);
+    };
+    app.Search = async (term) =>
+      term.includes("older") ? [{ id: "tp0", index: 8 }] : [];
+    app.Previous = async (_, n) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return Array.from({ length: 24 }, (_, i) => ({
+        role: "user",
+        text: "Older " + (n - 23 + i) + "\nArchived assessment\nArchived text",
+      }));
+    };
+  });
+  const input = page.getByLabel("메시지", { exact: true });
+  await input.fill("Assessment");
+  await input.press("Enter");
+  await expect(page.getByText("Tail 97")).toBeInViewport();
+}
+async function openArchivedHit(page: import("@playwright/test").Page) {
+  await page.keyboard.press("Meta+k");
+  const box = page.getByRole("combobox");
+  await box.fill("Older 9");
+  await expect(page.locator(".result")).toContainText("본문 9");
+  await box.press("Enter");
+  await expect(page.getByText("Older 9")).toBeAttached();
+}
+test("First ArrowDown changes selected option", async ({ page }) => {
+  await openArchivedHistory(page);
+  await page.keyboard.press("Meta+k");
+  const box = page.getByRole("combobox");
+  const options = page.getByRole("option");
+  await expect(options).toHaveCount(2);
+  await box.press("ArrowDown");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+});
+test("Open archived search result from same conversation, load bridging page", async ({
+  page,
+}) => {
+  await openArchivedHistory(page);
+  await openArchivedHit(page);
+  await expect(page.getByText("Older 9")).toBeInViewport();
+  const button = page.getByText("이후 메시지 보기");
+  await button.click();
+  await expect(page.getByText("Older 25")).toBeAttached();
+  await button.click();
+  await expect(page.getByText("Older 49")).toBeAttached();
+  await expect(page.locator("[data-message]")).toHaveCount(97);
+});
+test("Return to archived page via terminal when reload is slow", async ({
+  page,
+}) => {
+  await openArchivedHistory(page);
+  await page.getByText("이전 메시지 보기").click();
+  const item = page.getByText("Older 60");
+  await item.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await item.evaluate(
+    () =>
+      new Promise<void>((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => r())),
+      ),
+  );
+  await expect(page.locator(".jump")).toBeVisible();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".messages")).toHaveCount(0);
+  await page.keyboard.press("Meta+j");
+  await expect(item).toBeInViewport();
+});
+test("opening a terminal closes menus and keeps the inspector choice at compact widths", async ({
+  page,
+}) => {
+  const { input } = await openReaderFixture(page);
+  await page.setViewportSize({ width: 850, height: 630 });
+  await expect(page.locator(".inspector")).toBeVisible();
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await page.keyboard.press("Meta+b");
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await page.keyboard.press("Meta+j");
+  await expect(input).toBeVisible();
+  await expect(page.locator(".inspector")).toBeVisible();
+});
+
+test("wait for the selected project's settings before dispatching a draft", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  const box = page.getByLabel("메시지", { exact: true });
+  await btn("새 프로젝트").click();
+  await btn("계획만").click();
+  await box.fill("Plan in Atlas");
+  await btn("새 프로젝트").click();
+  await expect(btn("워크플로 선택")).toBeEnabled();
+  await page.evaluate(() => {
+    const app = window.go.main.App;
+    const load = app.Settings;
+    app.Settings = async (id) => {
+      await new Promise<void>((resolve) =>
+        window.addEventListener("settings-ready", () => resolve(), {
+          once: true,
+        }),
+      );
+      return load(id);
+    };
+  });
+  await page.locator(".projectRow .pick").first().click();
+  await expect(btn("워크플로 선택")).toContainText("계획만");
+  await expect(btn("보내기")).toBeDisabled();
+  await box.press("Enter");
+  await page.evaluate(() => window.dispatchEvent(new Event("settings-ready")));
+  await expect(btn("보내기")).toBeEnabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".thread")).toHaveCount(0);
+  await expect(box).toHaveValue("Plan in Atlas");
+  await expect(btn("워크플로 선택")).toContainText("계획만");
 });

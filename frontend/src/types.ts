@@ -125,6 +125,7 @@ export type Thread = {
   stages: string[];
 };
 export type State = {
+  page_size: number;
   projects: Project[];
   threads: Thread[];
   providers: Record<Provider, boolean>;

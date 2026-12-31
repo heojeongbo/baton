@@ -33,6 +33,7 @@
 }
 .termStrip {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   gap: 3px;
   padding: 6px 12px 0;
   background: var(--sub);
@@ -76,8 +77,29 @@
   padding: 10px;
   gap: 6px;
 }
+.termColumn[data-active="true"] > small {
+  color: var(--blue);
+}
 .termColumn + .termColumn {
   border-left: 1px solid var(--line);
+}
+.ptyPane {
+  position: relative;
+  isolation: isolate;
+}
+.ptyPane .interrupted {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  bottom: 0;
+  max-height: 100%;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ptyPane .interrupted button {
+  color: var(--blue);
 }
 .ptyHost {
   flex: 1;
