@@ -6,9 +6,9 @@ Baton coordinates Claude Code and Codex across projects. Give it a task, follow 
 
 [Terminal guide](docs/cli.md) · [Default workflow](workflows/default.yaml) · [Git rules](docs/git-rules.md) · [Provider guide](docs/providers.md) · [Product comparison](docs/features.md) · [MIT](LICENSE)
 
-![A sample project with a running security reviewer, usage in the sidebar and the current stage in the inspector](docs/images/running.png)
+![A sample project with a running security reviewer, usage in the sidebar and the current stage in the inspector](docs/images/running-en.png)
 
-Screenshots use sample data. The desktop interface is in Korean. Task responses follow the language of your request.
+The screenshots use English labels and sample data for this guide. The installed desktop app uses Korean. Agents respond in the language of your request.
 
 ## Install on macOS
 
@@ -43,7 +43,7 @@ For an interactive session, run `baton` or `baton --tmux` in your project. See t
 4. Open the progress panel to see the current step, elapsed time, provider, effort, activity and reports. Select a subagent to jump to its result. A parent waiting for parallel assistants has not yet started its own model call.
 5. Review the changes panel. It includes edits that predate the run. Open a file, choose the enlarged diff and select a line number to prepare a review question. Check and send the draft yourself.
 
-![Selecting a line in an expanded diff and preparing a review request](docs/images/code.png)
+![Selecting a line in an expanded diff and preparing a review request](docs/images/code-en.png)
 
 ### Pause, review and hand off
 
@@ -63,7 +63,7 @@ The overview lists paused, blocked and failed runs first. Filter by project, bra
 
 ### Usage and limits
 
-![The usage panel separates provider windows from model token counts](docs/images/usage.png)
+<img src="docs/images/usage-en.png" alt="Shared weekly limits for Claude Code and Codex, with input and output tokens by model" width="720">
 
 The sidebar shows the lowest remaining percentage among a provider’s fresh windows. Open the usage panel for the scope, time window, next reset and time checked. A shared limit applies across models. A separate pool appears only when reported by the provider. Missing, expired or unsupported readings do not imply zero capacity.
 
