@@ -64,35 +64,38 @@ type Thread struct {
 	Stages         []string    `json:"stages"`
 }
 type State struct {
-	Projects  []Project       `json:"projects"`
-	Threads   []*Thread       `json:"threads"`
-	Providers map[string]bool `json:"providers"`
-	Dir       string          `json:"config_dir"`
-	Warning   string          `json:"warning"`
+	Catalog   map[string]providerInfo `json:"catalog,omitempty"`
+	Projects  []Project               `json:"projects"`
+	Threads   []*Thread               `json:"threads"`
+	Providers map[string]bool         `json:"providers"`
+	Dir       string                  `json:"config_dir"`
+	Warning   string                  `json:"warning"`
 }
 
 // App owns the process lifetime. All shared thread data is protected by mu.
 // Persistence is serialized separately, so disk writes never stall a worker update.
 type App struct {
-	lockDir string
-	ctx     context.Context
-	dir     string
-	mu      sync.Mutex
-	saveMu  sync.Mutex
-	wg      sync.WaitGroup
-	closing bool
-	state   State
-	jobs    map[string]*job
-	notify  func()
-	alert   func(string, string, string)
-	execute runner
+	probing       map[string]context.CancelFunc
+	lockDir       string
+	ctx           context.Context
+	dir           string
+	mu            sync.Mutex
+	saveMu        sync.Mutex
+	wg            sync.WaitGroup
+	closing       bool
+	state         State
+	jobs          map[string]*job
+	notify        func()
+	limitsChanged func(string)
+	alert         func(string, string, string)
+	execute       runner
 }
 
 func newApp(dir string) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0700); err != nil {
 		return nil, fmt.Errorf("설정 폴더 생성: %w", err)
 	}
-	app := &App{dir: dir, lockDir: dir, jobs: map[string]*job{}, notify: func() {}, alert: func(string, string, string) {}, execute: runCLI}
+	app := &App{dir: dir, lockDir: dir, jobs: map[string]*job{}, notify: func() {}, limitsChanged: func(string) {}, alert: func(string, string, string) {}, execute: runCLI}
 	app.state.Projects = []Project{}
 	app.state.Threads = []*Thread{}
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
@@ -488,6 +491,9 @@ func (a *App) Control(id, action, text string) error {
 func (a *App) shutdown() {
 	a.mu.Lock()
 	a.closing = true
+	for _, cancel := range a.probing {
+		cancel()
+	}
 	for _, j := range a.jobs {
 		j.cancel()
 	}

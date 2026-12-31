@@ -1,3 +1,4 @@
+import { useCatalog } from "./catalog";
 import { scrollEdges } from "./scroll-edges";
 import { useEffect, useState, useMemo } from "react";
 import { parseDocument } from "yaml";
@@ -13,7 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { Settings, Project, Config } from "./types";
-import { api, errorText, providerText } from "./bridge";
+import { api, errorText } from "./bridge";
 import { Modal, CopyButton, Prose } from "./ui";
 
 function roleNames(config: Config, id: string) {
@@ -42,6 +43,7 @@ export function ConfigEditor({
   close: () => void;
   saved: () => void;
 }) {
+  const { names: providerText, info, status } = useCatalog();
   const [raw, setRaw] = useState(initial.raw);
   const [tab, setTab] = useState(
     initial.config.version === 1 ? "agents" : "yaml",
@@ -229,6 +231,23 @@ export function ConfigEditor({
               {Object.entries(parsed.agents).map(([id, agent]) => {
                 const path = ["agents", id];
                 const label = roleNames(parsed, id);
+                const service = info[agent.provider];
+                const suggestions = status[agent.provider]?.models || [];
+                const selected = suggestions.find((m) => m.id === agent.model);
+                const effortOptions = selected?.levels?.length
+                  ? selected.levels
+                  : (service?.levels ?? []);
+                const mismatch =
+                  agent.effort && !effortOptions.includes(agent.effort);
+                const modelList = Array.from(
+                  new Set([
+                    ...suggestions.map((m) => m.id),
+                    ...(service?.models ?? []),
+                    ...Object.values(parsed.agents)
+                      .filter((a) => a.provider === agent.provider && a.model)
+                      .map((a) => a.model || ""),
+                  ]),
+                );
                 return (
                   <div className="agentForm" key={id}>
                     <div className="agentLabel">
@@ -258,11 +277,17 @@ export function ConfigEditor({
                     <input
                       aria-label={id + " 모델"}
                       value={agent.model ?? ""}
+                      list={"models-" + id}
                       placeholder="CLI 기본값"
                       onChange={(e) =>
                         patch([[[...path, "model"], e.target.value]])
                       }
                     />
+                    <datalist id={"models-" + id}>
+                      {modelList.map((model) => (
+                        <option key={model} value={model} />
+                      ))}
+                    </datalist>
                     <div className="selectWrap">
                       <select
                         aria-label={id + " effort"}
@@ -272,19 +297,21 @@ export function ConfigEditor({
                         }
                       >
                         <option value="">기본값</option>
-                        {[
-                          "low",
-                          "medium",
-                          "high",
-                          "xhigh",
-                          "max",
-                          ...(agent.provider === "codex" ? ["ultra"] : []),
-                        ].map((l) => (
+                        {mismatch && (
+                          <option value={agent.effort}>{agent.effort} ⚠</option>
+                        )}
+                        {effortOptions.map((l) => (
                           <option key={l}>{l}</option>
                         ))}
                       </select>
                       <ChevronDown size={14} />
                     </div>
+                    {mismatch && (
+                      <small className="modelWarning">
+                        현재 모델 목록에서 {agent.effort} 지원을 확인할 수
+                        없습니다. 기본값을 권장합니다.
+                      </small>
+                    )}
                   </div>
                 );
               })}

@@ -48,7 +48,7 @@
 .roster h3,
 .totals {
   color: var(--dim);
-  font-size: 12px;
+  font-size: 0.9231rem;
 }
 .workspaceForm select {
   width: 100%;
@@ -120,14 +120,14 @@
   align-items: center;
   gap: 7px;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: 0.9231rem;
   color: var(--dim);
   justify-content: space-between;
 }
 .timelineTools button,
 .reviewFile button {
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.9231rem;
   border: 1px solid var(--line);
   padding: 5px 10px;
 }
@@ -136,7 +136,7 @@
   font-weight: 520;
 }
 .usage {
-  font-size: 12px;
+  font-size: 0.9231rem;
   color: var(--dim);
   margin: 5px 10px 5px 29px;
 }

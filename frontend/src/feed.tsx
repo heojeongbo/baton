@@ -1,7 +1,8 @@
+import { useCatalog } from "./catalog";
 import { memo, useState, useLayoutEffect, useRef, type RefObject } from "react";
 import { ChevronUp } from "lucide-react";
 import type { Message, Thread } from "./types";
-import { api, errorText, providerText } from "./bridge";
+import { api, errorText } from "./bridge";
 import { Prose, CopyButton } from "./ui";
 
 export const Feed = memo(function Feed({
@@ -13,6 +14,7 @@ export const Feed = memo(function Feed({
   container: RefObject<HTMLDivElement | null>;
   reportError: (s: string) => void;
 }) {
+  const { names: providerText } = useCatalog();
   const [earlier, setEarlier] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const before = (thread.older || 0) - earlier.length;

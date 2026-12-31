@@ -112,7 +112,7 @@ func (c Config) validate() error {
 	for key, a := range c.Agents {
 		adapter, ok := providers[a.Provider]
 		if !identifier.MatchString(key) || !ok {
-			return fmt.Errorf("agents.%s 이름 또는 provider를 확인하세요 (claude, codex)", key)
+			return fmt.Errorf("agents.%s 이름 또는 등록된 provider를 확인하세요", key)
 		}
 		if a.Model != "" && !modelID.MatchString(a.Model) {
 			return fmt.Errorf("agents.%s.model 값이 올바르지 않습니다", key)

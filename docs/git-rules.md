@@ -1,29 +1,31 @@
-# Git 작성 규칙
+# Git conventions for agents
 
-이 문서는 브랜치와 커밋, PR의 초안을 작성하고 검토할 때 사용한다. 작업 중 발견한 규칙 충돌은 보고한다. 게시나 배포 권한은 이 문서로 부여하지 않는다.
+Apply these conventions when drafting and reviewing changes. Report conflicts with repository instructions. This file grants no permission to commit, publish, merge or deploy.
 
-## 브랜치
+## Branches
 
-- 한 브랜치에는 하나의 변경 목적을 둔다.
-- 작업 이름은 짧은 영문 단어로 구성한다. 예를 들어 세션 만료 처리에는 `baton/session-expiry`를 쓴다.
+- Keep each branch focused on one purpose.
+- Use short, descriptive names such as `baton/session-expiry`.
 
-## 커밋
+## Commits
 
-- 유형은 `feat`, `fix`, `refactor`, `test`, `docs`, `chore` 중 하나로 고른다.
-- 첫 줄은 유형을 포함해 72자 이내로 적는다. 예를 들어 `fix: 만료 시각에 도달한 세션 거부`로 작성한다.
-- 사용자의 기존 변경과 이번 작업을 구분한다. 설정 키, 개인 경로, 로그 원문은 넣지 않는다.
-- 동작이 바뀌면 어떤 입력에서 결과가 달라지는지 본문에 적는다.
+- Choose `feat`, `fix`, `refactor`, `test`, `docs` or `chore`.
+- Keep the subject within 72 characters, including the prefix. For example, `fix: reject sessions at the expiration boundary`.
+- Separate pre-existing user edits from the proposed change. Exclude private paths, keys and raw logs.
+- Explain behavioral changes in terms of inputs and outcomes.
 
-## PR 본문
+## Pull requests
 
-### 변경 내용
+Include these sections in the draft.
 
-문제가 발생하는 조건과 수정 후 동작을 설명한다. API, 설정, 데이터 형식이 달라진 경우 전환 방법을 적는다.
+### Changes
 
-### 검증
+Describe the failure conditions and resulting behavior. Document migration steps for changes to APIs, configuration or stored data.
 
-실제로 실행한 명령과 결과, 실행하지 못한 항목과 이유를 구분한다. 보안 경계, 권한, 오류 처리에 영향을 주는 변경에는 부정 사례를 포함한다.
+### Verification
 
-### 변경 파일
+List checks actually run, with outcomes. Distinguish skipped checks and their reasons. Cover negative cases affecting permissions, security boundaries or error handling.
 
-주요 파일별 역할과 검토 순서를 적는다. 예상하지 못한 파일은 별도로 표시한다.
+### Files
+
+Group the affected files by responsibility. Recommend a review order and flag unexpected changes.

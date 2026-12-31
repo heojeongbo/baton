@@ -18,11 +18,13 @@ import (
 )
 
 type Usage struct {
-	Input  int64 `json:"input_tokens"`
-	Output int64 `json:"output_tokens"`
+	Model  string `json:"model,omitempty"`
+	Input  int64  `json:"input_tokens"`
+	Output int64  `json:"output_tokens"`
 }
 type request struct {
 	Usage  func(Usage)
+	Limit  func(limitWindow)
 	Agent  Agent
 	Dir    string
 	Prompt string
@@ -34,21 +36,44 @@ type report struct {
 }
 type runner func(context.Context, request, func(string)) (report, error)
 type provider struct {
-	levels   []string
-	args     func(request, string) []string
-	response func(string, []byte) ([]byte, error)
+	decode     func([]byte, func(Usage)) (string, []byte)
+	name       string
+	statusLine bool
+	models     []string
+	inspect    func(context.Context, string) providerStatus
+	observe    func([]byte, func(limitWindow))
+	levels     []string
+	args       func(request, string) []string
+	response   func(string, []byte) ([]byte, error)
 }
 
+var codexLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+
 var providers = map[string]provider{
-	"codex": {[]string{"low", "medium", "high", "xhigh", "max", "ultra"}, codexArgs, func(dir string, _ []byte) ([]byte, error) {
-		return os.ReadFile(filepath.Join(dir, "reply.json"))
-	}},
-	"claude": {[]string{"low", "medium", "high", "xhigh", "max"}, claudeArgs, func(_ string, reply []byte) ([]byte, error) {
-		if len(reply) == 0 {
-			return nil, errors.New("Claude Code가 구조화된 응답을 반환하지 않았습니다")
-		}
-		return reply, nil
-	}},
+	"codex": {
+		name:    "Codex",
+		inspect: inspectCodex,
+		levels:  codexLevels,
+		args:    codexArgs,
+		response: func(dir string, _ []byte) ([]byte, error) {
+			return os.ReadFile(filepath.Join(dir, "reply.json"))
+		},
+	},
+	"claude": {
+		name:       "Claude Code",
+		statusLine: true,
+		models:     []string{"opus", "sonnet", "haiku"},
+		inspect:    inspectClaude,
+		observe:    observeClaude,
+		levels:     []string{"low", "medium", "high", "xhigh", "max"},
+		args:       claudeArgs,
+		response: func(_ string, reply []byte) ([]byte, error) {
+			if len(reply) == 0 {
+				return nil, errors.New("Claude Code가 구조화된 응답을 반환하지 않았습니다")
+			}
+			return reply, nil
+		},
+	},
 }
 
 const schema = `{"type":"object","properties":{"status":{"type":"string","enum":["ok","fix","blocked"]},"summary":{"type":"string"}},"required":["status","summary"],"additionalProperties":false}`
@@ -101,11 +126,15 @@ func clip(text string, n int) string {
 // Decode only named activity indicators. Tool arguments and raw stderr may contain secrets.
 func event(line []byte, onUsage func(Usage)) (string, []byte) {
 	var e struct {
-		Type   string          `json:"type"`
-		Usage  *Usage          `json:"usage"`
-		Error  bool            `json:"is_error"`
-		Result json.RawMessage `json:"structured_output"`
-		Item   struct {
+		Type  string `json:"type"`
+		Usage *struct {
+			Input  *int64 `json:"input_tokens"`
+			Output *int64 `json:"output_tokens"`
+		} `json:"usage"`
+		ModelUsage map[string]json.RawMessage `json:"modelUsage"`
+		Error      bool                       `json:"is_error"`
+		Result     json.RawMessage            `json:"structured_output"`
+		Item       struct {
 			Type    string `json:"type"`
 			Changes []struct {
 				Path string `json:"path"`
@@ -116,8 +145,16 @@ func event(line []byte, onUsage func(Usage)) (string, []byte) {
 	if json.Unmarshal(line, &e) != nil {
 		return "", nil
 	}
-	if onUsage != nil && (e.Type == "result" || e.Type == "turn.completed") && e.Usage != nil && e.Usage.Input >= 0 && e.Usage.Output >= 0 {
-		onUsage(*e.Usage)
+	if onUsage != nil && (e.Type == "result" || e.Type == "turn.completed") && e.Usage != nil && e.Usage.Input != nil && e.Usage.Output != nil && *e.Usage.Input >= 0 && *e.Usage.Output >= 0 {
+		usage := Usage{Input: *e.Usage.Input, Output: *e.Usage.Output}
+		if len(e.ModelUsage) == 1 {
+			for key := range e.ModelUsage {
+				if modelID.MatchString(key) {
+					usage.Model = key
+				}
+			}
+		}
+		onUsage(usage)
 	}
 	switch e.Type {
 	case "result":
@@ -192,8 +229,15 @@ func runCLI(ctx context.Context, r request, progress func(string)) (report, erro
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 65536), 4<<20)
 	var reply []byte
+	decode := adapter.decode
+	if decode == nil {
+		decode = event
+	}
 	for scanner.Scan() {
-		detail, body := event(scanner.Bytes(), r.Usage)
+		if adapter.observe != nil && r.Limit != nil {
+			adapter.observe(scanner.Bytes(), r.Limit)
+		}
+		detail, body := decode(scanner.Bytes(), r.Usage)
 		if detail != "" {
 			progress(detail)
 		}

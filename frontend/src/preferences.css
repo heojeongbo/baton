@@ -1,0 +1,334 @@
+:root {
+  --sans: var(--ui-font, Inter, Pretendard, -apple-system, sans-serif);
+  --mono: var(--code-font, "SFMono-Regular", ui-monospace, Menlo, monospace);
+  font-size: var(--ui-size, 13px);
+}
+.feed,
+.composer textarea,
+.typeSample p {
+  font-family: var(--chat-font, var(--sans));
+  font-size: var(--chat-size, 14px);
+}
+.feed header {
+  font-family: var(--sans);
+}
+.composer textarea {
+  font-size: calc(var(--chat-size, 14px) + 1px);
+}
+.patch,
+.source,
+.yaml textarea,
+.settings .mdEdit,
+.handoff,
+.typeSample code,
+.prose :not(pre) > code {
+  font-family: var(--mono);
+  font-size: var(--code-size, 12px);
+}
+.identity {
+  min-width: 0;
+}
+.identity > span,
+.identity small {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sideFooter {
+  gap: 2px;
+}
+.usageButton {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  display: grid;
+  gap: 7px;
+  text-align: left;
+  grid-template-columns: 1fr;
+  padding: 12px 10px;
+  flex-shrink: 0;
+}
+.usageButton:hover {
+  border-radius: 11px;
+}
+.usageHeading,
+.usageLine,
+.account header,
+.knownModel,
+.limitRow > div,
+.typePresets,
+.subRoster button,
+.configSnippet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.usageHeading {
+  font-weight: 550;
+  margin-bottom: 2px;
+}
+.usageHeading svg:last-child,
+.usageLine small {
+  margin-left: auto;
+  color: var(--dim);
+}
+.usageLine {
+  font-size: 0.9rem;
+  justify-content: space-between;
+  color: var(--dim);
+}
+.usageLine > span:first-child {
+  flex: 0 1 40%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usageLine b {
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.meter {
+  height: 6px;
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--selected);
+  flex: 1;
+}
+.meter span {
+  display: block;
+  background: var(--ok);
+  border-radius: 8px;
+  height: 100%;
+}
+.meter.warn span {
+  background: var(--warn);
+}
+.meter.low span {
+  background: var(--bad);
+}
+.capacity p,
+.appearance p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.capacity .account {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 16px;
+}
+.capacity h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+.account header,
+.knownModel,
+.limitRow > div {
+  justify-content: space-between;
+}
+.account header strong {
+  font-weight: 620;
+  font-size: 1.08rem;
+}
+.limitRow {
+  padding-top: 7px;
+}
+.limitRow .meter {
+  margin: 6px 0;
+}
+.limitRow strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+.capacity small {
+  display: block;
+  color: var(--dim);
+  font-size: 0.88rem;
+}
+.capacity details {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.capacity summary {
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 0.93rem;
+}
+.knownModel {
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+.knownModel small {
+  text-align: right;
+}
+.capacity code {
+  font-family: var(--mono);
+  font-size: var(--code-size);
+}
+.configSnippet {
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--sub);
+  justify-content: space-between;
+}
+.configSnippet code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.capacity table {
+  width: 100%;
+  text-align: right;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+}
+.capacity :is(td, th) {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.capacity :is(td, th):first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.capacity th {
+  color: var(--dim);
+  font-weight: 500;
+}
+.typePresets {
+  background: var(--sub);
+  border-radius: 15px;
+  padding: 4px;
+  gap: 3px;
+}
+.typePresets button {
+  flex: 1;
+}
+.typePresets [aria-pressed="true"] {
+  background: var(--bg);
+  box-shadow: 0 1px 4px #0002;
+}
+.typeSample {
+  margin: 16px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.typeSample p {
+  color: var(--ink);
+  margin: 7px 0;
+}
+.typeSample code {
+  color: var(--blue);
+}
+.typeControl {
+  display: grid;
+  grid-template-columns: 1.1fr 1.8fr minmax(50px, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 15px;
+}
+.typeControl input {
+  width: 100%;
+  accent-color: var(--ink);
+  padding: 0;
+}
+.typeControl select {
+  font-size: 0.94rem;
+}
+.typeControl output {
+  text-align: right;
+  font-size: 0.9rem;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.appearanceFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.typeControl input[type="range"] {
+  margin: 0;
+}
+@media (max-height: 660px) {
+  .appearance {
+    padding-block: 12px;
+  }
+  .typeSample {
+    margin-block: 10px;
+    padding: 10px 14px;
+  }
+  .typeControl {
+    margin-top: 10px;
+  }
+}
+.modelWarning {
+  grid-column: 2/-1;
+  color: var(--warn);
+}
+.timelineHeader {
+  flex-wrap: wrap;
+  padding: 12px 2px 7px;
+}
+.timelineTools {
+  padding: 4px 0 12px;
+  flex-wrap: wrap;
+}
+.timelineTools .tokenLink {
+  border: 0;
+  padding-inline: 3px;
+  white-space: normal;
+}
+.subRoster {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 12px;
+  max-height: 168px;
+  overflow: auto;
+  background: var(--sub);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 4px;
+}
+.subRoster button {
+  text-align: left;
+  padding: 8px;
+  white-space: normal;
+  font-size: 0.94rem;
+}
+.subRoster span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subRoster small {
+  color: var(--dim);
+  display: block;
+  line-height: 1.45;
+}
+.meta {
+  overflow-wrap: anywhere;
+}
+.meta span {
+  flex-shrink: 0;
+}
+@media (max-height: 650px) {
+  .usageButton {
+    gap: 5px;
+    padding-block: 8px;
+  }
+  .sideFooter {
+    padding-block: 6px;
+  }
+}

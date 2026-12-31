@@ -15,6 +15,18 @@ test.beforeEach(async ({ page }) => {
         projects: [],
         threads: [],
         providers: { claude: true, codex: true },
+        catalog: {
+          codex: {
+            name: "Codex",
+            levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+          },
+          claude: {
+            name: "Claude Code",
+            statusLine: true,
+            levels: ["low", "medium", "high", "xhigh", "max"],
+            models: ["opus", "sonnet", "haiku"],
+          },
+        },
         config_dir: "/data",
       };
       let defaultRaw = raw;
@@ -27,6 +39,24 @@ test.beforeEach(async ({ page }) => {
       window.go = {
         main: {
           App: {
+            ProviderStatus: async (id) =>
+              id === "codex"
+                ? {
+                    windows: [
+                      {
+                        scope: "Shared",
+                        label: "7 days",
+                        remaining: 76,
+                        observed: Date.now() / 1000,
+                        reset: Date.now() / 1000 + 4500,
+                        source: "Codex CLI",
+                      },
+                    ],
+                    models: [
+                      { id: "example-model", levels: ["medium", "high"] },
+                    ],
+                  }
+                : { reason: "awaiting_report", note: "No recent limits." },
             Snapshot: async (id) =>
               JSON.stringify({
                 ...state,
@@ -425,4 +455,130 @@ test("worktrees, handoff, file review and attention queue", async ({
   await btn("리뷰 요청 작성").click();
   await expect(box).toHaveValue(/src\/auth.ts/);
   await expect(page.locator(".thread")).toHaveCount(1);
+});
+
+test("provider limits, subagent details, fresh results and reported token totals", async ({
+  page,
+}, info) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(btn("사용량과 한도")).toContainText("76% 남음");
+  await btn("새 프로젝트").click();
+  const box = page.getByLabel("메시지", { exact: true });
+  await box.fill("세션 만료 로직 확인");
+  await box.press("Enter");
+  await page.locator(".subRoster button").click();
+  await expect(page.locator(".activity.child .activityRow")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await page.keyboard.press("Meta+Shift+u");
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("7 days");
+  await expect(btn("사용량과 한도")).toContainText("보고 대기");
+  await expect(modal).toContainText("Claude Code에서 /usage");
+  await modal.getByText("Claude Code 한도 연결 방법").click();
+  await expect(modal.locator(".configSnippet code")).toContainText(
+    "baton statusline",
+  );
+  await modal.getByText("Claude Code 한도 연결 방법").click();
+  await expect(modal.locator("tbody")).toContainText("2,674");
+  await expect(modal.locator("tbody")).toContainText("608");
+  await page.screenshot({ path: info.outputPath("usage.png") });
+  await page.evaluate(() => {
+    window.go.main.App.ProviderStatus = async () => ({
+      windows: [
+        {
+          label: "5 hours",
+          scope: "Shared",
+          remaining: 99,
+          reset: 1,
+          observed: 1,
+          source: "test",
+        },
+      ],
+    });
+  });
+  await btn("Codex 한도 새로고침").click();
+  await expect(modal).toContainText("갱신 필요");
+  await expect(modal).not.toContainText("99%");
+  await page.keyboard.press("Escape");
+  await box.fill("/usage");
+  await box.press("Enter");
+  await expect(modal).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".thread")).toHaveCount(1);
+});
+
+test("appearance preview, revert, persistence and compact window", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 840, height: 600 });
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("글꼴과 크기").click();
+  await btn("전체 Geist Pixel").click();
+  await expect(page.locator(".typeSample code")).toHaveCSS(
+    "font-family",
+    /Geist Pixel/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("body")).not.toHaveCSS(
+    "font-family",
+    /Geist Pixel/,
+  );
+  await btn("글꼴과 크기").click();
+  await btn("전체 Geist Pixel").click();
+  await page.getByLabel("인터페이스 크기").press("End");
+  await page.getByLabel("코드 · YAML 크기").press("End");
+  await expect(page.locator(".typeSample code")).toHaveCSS("font-size", "18px");
+  await expect(btn("저장")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("appearance.png") });
+  await btn("저장").click();
+  await page.reload();
+  await expect(page.locator("body")).toHaveCSS("font-family", /Geist Pixel/);
+  await btn("새 프로젝트").click();
+  await expect(page.getByLabel("메시지", { exact: true })).toHaveCSS(
+    "font-family",
+    /Geist Pixel/,
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const box = page.getByLabel("메시지", { exact: true });
+  await box.fill("코드 크기 확인");
+  await box.press("Enter");
+  await expect(page.locator(".codebox .line")).toHaveCSS("font-size", "18px");
+  await page.locator(".tabs").getByText("변경 사항").click();
+  await btn("src/auth.ts 크게 보기").click();
+  await expect(page.locator(".bigDiff .line.plus")).toHaveCSS(
+    "font-size",
+    "18px",
+  );
+  await page.keyboard.press("Escape");
+  await btn("글꼴과 크기").click();
+  await btn("초기화").click();
+  await btn("저장").click();
+  await expect(page.locator("body")).not.toHaveCSS(
+    "font-family",
+    /Geist Pixel/,
+  );
+});
+
+test("model suggestions never replace custom IDs and levels follow the provider", async ({
+  page,
+}) => {
+  await page.getByLabel("새 프로젝트", { exact: true }).click();
+  await page.getByRole("button", { name: "설정", exact: true }).click();
+  await expect(
+    page.locator('#models-planner option[value="example-model"]'),
+  ).toHaveCount(1);
+  await page.getByLabel("planner 모델").fill("example-model");
+  await expect(page.getByLabel("planner effort").locator("option")).toHaveCount(
+    3,
+  );
+  await page.getByLabel("planner 모델").fill("future/model-v9");
+  await expect(page.getByLabel("planner effort").locator("option")).toHaveCount(
+    7,
+  );
+  await page.getByText("워크플로 YAML", { exact: true }).click();
+  await expect(page.getByLabel("YAML", { exact: true })).toHaveValue(
+    /future\/model-v9/,
+  );
 });

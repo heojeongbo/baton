@@ -110,6 +110,7 @@ func (a *App) Snapshot(selected string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	state := a.state
+	state.Catalog = providerCatalog()
 	state.Threads = make([]*Thread, 0, len(a.state.Threads))
 	for _, t := range a.state.Threads {
 		row := *t

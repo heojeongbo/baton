@@ -89,24 +89,24 @@ git:
   # Optional Markdown file inside each project, for example docs/git-rules.md
   rules_file: ""
   rules: |
-    ## 커밋
-    - 제목에는 변경의 목적을 간결하게 적는다.
-    - 관련 없는 변경은 분리한다.
+    ## Commits
+    - Explain the purpose of the change in a short subject.
+    - Keep unrelated changes separate.
 
-    ## Pull request
-    - 변경 이유와 검증 결과를 적는다.
-    - 실행하지 못한 검사와 남은 위험을 구분한다.
+    ## Pull requests
+    - Explain why the change is needed and how it was verified.
+    - Separate skipped checks from remaining risks.
   types: [feat, fix, refactor, test, docs, chore]
   subject_max: 72
   commit: "{type}: {title}"
   pr_title: "[{type}] {title}"
   pr_body: |
-    ## 변경 내용
+    ## Changes
     {summary}
 
-    ## 검증
+    ## Verification
     {checks}
 
-    ## 변경 파일
+    ## Files
     {files}
-  required_sections: ["## 변경 내용", "## 검증"]
+  required_sections: ["## Changes", "## Verification"]

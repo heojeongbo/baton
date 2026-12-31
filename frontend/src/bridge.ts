@@ -4,11 +4,12 @@ import type {
   Diff,
   State,
   Status,
-  Provider,
+  ProviderStatus,
   Message,
 } from "./types";
 
 type Backend = {
+  ProviderStatus(id: string): Promise<ProviderStatus>;
   Snapshot(selected: string): Promise<string>;
   Previous(id: string, before: number): Promise<Message[]>;
   Search(query: string): Promise<string[]>;
@@ -51,10 +52,7 @@ export const statusText: Record<Status, string> = {
   paused: "승인 대기",
   completed: "완료",
 };
-export const providerText: Record<Provider, string> = {
-  codex: "Codex",
-  claude: "Claude Code",
-};
+
 export function busy(status?: Status): boolean {
   return (
     !!status && ["running", "paused", "stopping", "waiting"].includes(status)

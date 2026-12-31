@@ -1,76 +1,101 @@
-# 터미널에서 Baton 사용하기
+# Baton in a terminal
 
-Go 1.26, Git과 실행할 에이전트 CLI가 필요하다. 기본 개발 워크플로에는 Claude Code와 Codex가 모두 필요하다. 각 CLI의 로그인은 터미널에서 미리 끝낸다. `make cli`는 Wails나 Node.js 없이 실행기를 빌드한다.
-
-## 설치
-
-저장소 최상위에서 실행한다. 같은 이름의 프로그램이 이미 있는 경우 설치 전에 경로를 확인한다.
+Build with Go 1.26 and Git from the repository root. Sign in to each provider CLI you intend to run. The default development workflow uses both Codex and Claude Code.
 
 ```sh
-make cli
-mkdir -p "$HOME/.local/bin"
-install -m 755 build/bin/baton "$HOME/.local/bin/baton"
+make install-cli
 export PATH="$HOME/.local/bin:$PATH"
 baton help
 ```
 
-다른 터미널에서도 사용하려면 `~/.local/bin`이 시작 시점의 PATH에 포함되어야 한다. 설치를 건너뛰고 저장소의 `build/bin/baton` 경로로 직접 실행해도 된다.
+The install target updates `~/.local/bin/baton`. You can also run `make cli` and use `build/bin/baton` without installing anything. For future shells, ensure your startup configuration includes `~/.local/bin` on PATH.
 
-## 한 번 실행하기
+## Single requests
 
-작업하려는 프로젝트 폴더에서 실행한다. 요청이나 옵션에 공백이 있으면 따옴표로 묶는다.
+Run these from a trusted project. Place flags before the request. Quote values that contain whitespace.
 
 ```sh
-baton --dry-run "세션 만료 처리 수정"
-baton plan "세션 만료 조건과 보안 테스트 계획을 세워줘"
-baton review "현재 변경에서 누락된 경계값을 찾아줘"
-baton ask "현재 인증 흐름을 설명해줘"
-baton "세션 만료 시각에 대한 회귀 테스트를 추가해줘"
-baton --dir "$HOME/Developer/example" --workflow plan "영향 범위를 검토해줘"
+baton --dry-run "Fix session expiry"
+baton plan "Describe expiration boundaries and security tests"
+baton review "Look for missing edge cases in the current changes"
+baton ask "How does authentication work?"
+baton "Add a regression test for session expiry"
+baton --dir "$HOME/Developer/example" --workflow plan "Review the scope"
+baton usage
+baton models
 ```
 
-옵션은 요청 앞에 둔다. `--dry-run`은 설정과 참조 파일을 읽고 실행 순서를 출력한다. 모델 호출, 로그인 확인, 프로젝트 테스트는 수행하지 않는다. 요청을 생략하면 대화가 시작된다. 한 번 실행할 때는 성공 시 0, 차단·실패·중지 시 1로 종료한다.
+`--dry-run` checks the configuration and referenced files and prints the assignments. It does not run inference, validate logins or execute project tests. `usage` and `models` may query the signed-in CLI for metadata. Neither starts a paid model turn. An unavailable limit is reported as such.
 
-## 대화와 중간 개입
+A successful single request exits with status 0. A blocked, failed or stopped request exits with status 1. The process list or shell history may retain command arguments. Keep secrets out of requests.
 
-```text
-baton
-/help
-/plan 오류가 발생하는 경로를 설명하고 수정 계획을 세워줘
-/workflow build
-검토했던 만료 조건을 고쳐줘
-```
+## Interactive sessions
 
-명령은 한 줄씩 입력한다. 대화 중 `/run`은 첫 워크플로, `/plan`과 `/review`는 같은 ID의 워크플로, `/ask`는 읽기 전용 질문이다. `/workflow ID`로 다음 요청의 기본 모드를 바꾼다. 실행이 끝난 뒤 `/exit`로 나간다.
+Start with `baton`. Enter commands one line at a time.
 
-| 작업 중 입력 | 효과 |
+| Command | Behavior |
 | --- | --- |
-| `/pause` | 현재 단계가 끝나고 후속 단계가 있으면 기다린다. |
-| 질문 또는 `/ask 질문` | 다음 단계 전에 읽기 전용으로 답한다. 후속 단계가 있으면 승인을 기다린다. |
-| `/resume` 또는 `/resume 추가 지시` | 일시 정지 또는 승인 대기 상태에서 계속한다. |
-| `/stop` | 현재 실행을 취소한다. 이미 변경된 파일은 남는다. |
+| `/run request` | Run the first workflow. |
+| `/plan request`, `/review scope` | Use the matching workflow ID. |
+| `/ask question` | Ask a read-only question. |
+| `/workflow ID` | Select the default mode for subsequent requests. |
+| `/usage`, `/models` | Inspect limits or model suggestions without submitting a prompt. |
+| `/pause` | Pause before the next step. |
+| `/resume instructions` | Approve a paused step, optionally adding instructions. |
+| `/stop` | Cancel the run and preserve edits already made. |
+| `/help`, `/exit` | Show help or leave an idle session. |
 
-승인이 필요한 워크플로를 표준 입력이 닫힌 환경에서 실행하면 중지한다. 자동 승인은 하지 않는다.
+A question submitted during a run is answered after the current step. If work remains, the run waits for approval. When approval is required and stdin is closed, Baton stops instead of authorizing the step.
 
 ## tmux
 
-tmux가 설치되어 있으면 `baton --tmux`로 대화를 연다. 기존 tmux 안에서는 새 창을, 그 밖에서는 새 세션을 만든다. tmux 기본 키 설정에서 `Ctrl+B`를 누른 뒤 `D`로 분리할 수 있다.
+Use `baton --tmux` for an interactive conversation. Inside tmux this creates a new window. Outside tmux it starts a new session. With the default key bindings, detach with Ctrl+B followed by D.
 
 ```sh
-baton --tmux
 tmux list-sessions
 tmux attach-session -t SESSION_NAME
 ```
 
-목록에서 확인한 세션 이름으로 `SESSION_NAME`을 바꾼다. `baton --tmux plan "요청"`처럼 한 번 실행하는 명령은 끝나면 해당 창도 닫힐 수 있다. 결과를 계속 보려면 대화 모드에서 시작한다. 요청 인자는 프로세스 목록이나 셸 기록에 남을 수 있다. 민감한 값은 입력하지 않는다.
+Replace `SESSION_NAME` with the name shown by tmux. A one-shot window such as `baton --tmux plan "Review the scope"` can close when the command exits. Use interactive mode to keep the output visible.
 
-## 설정과 저장 위치
+## Connect the Claude Code status line
 
-1. `--config FILE`이 있으면 그 파일을 사용한다. 신뢰하는 설정만 지정한다.
-2. 같은 폴더가 앱에 등록되어 있으면 해당 프로젝트 YAML을 사용한다.
-3. 앱에 등록되지 않은 폴더는 `baton init`이 생성한 `~/.config/baton/cli/<폴더 키>.yaml`을 사용한다. 이후 앱에 등록할 때 이 설정을 복사한다.
-4. 위 설정이 없으면 `~/.config/baton/default.yaml`을 사용한다. 파일이 없으면 내장값을 사용한다.
+The optional `baton statusline` command reads [Claude Code's JSON status line input](https://code.claude.com/docs/en/statusline) on stdin. It outputs a short summary and stores only recognized limit windows under `~/.config/baton/limits/claude/`. It does not launch Claude, read its credentials or store transcript paths. Readings are hidden after 15 minutes or their reset time.
 
-`baton config`는 설정 경로를 출력한다. 개인 기본 설정 파일이 아직 없으면 만들 수 있는 경로가 표시된다. `baton init`은 기존 설정을 덮어쓰지 않는다. 워크플로를 바꿨다면 새 CLI 세션에서 시작한다.
+A successful login does not provide usage data by itself. In Claude Code, use `/usage` to check the account directly. In Baton, `/usage` shows only the readings reported to Baton. Waiting for a report means the remaining percentage is unknown.
 
-앱과 독립 CLI는 같은 설정을 읽을 수 있으며, 같은 폴더의 쓰기 충돌을 잠금으로 막는다. 독립 CLI의 대화는 임시 디렉터리에서 관리하고 정상 종료 시 지운다. 앱의 대화 목록과 메뉴 바에는 독립 CLI 실행이 표시되지 않는다. 다른 폴더에서 동시에 쓰려면 별도 Git 작업 트리를 사용한다.
+If you do not already use a status line, merge this key into your Claude Code settings (`~/.claude/settings.json` by default). Preserve the rest of the file.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "$HOME/.local/bin/baton statusline"
+  }
+}
+```
+
+If you have a custom status line, keep it. In its script, capture stdin once and pass the same JSON to Baton while preserving the original renderer's input.
+
+```sh
+payload=$(cat)
+printf '%s' "$payload" | "$HOME/.local/bin/baton" statusline >/dev/null 2>&1 || true
+printf '%s' "$payload" | "$HOME/.local/bin/my-existing-renderer"
+```
+
+Replace the last line with your existing renderer. If your script already reads stdin, reuse its variable. Do not log the input. Baton does not edit your Claude Code settings.
+
+After connecting, send a message in an interactive Claude Code session on an eligible account. The first request can populate the status line's limit fields. Run `baton usage` or refresh Claude Code in Baton's usage panel. If the fields are missing, Baton leaves the percentage blank.
+
+## Settings and history
+
+Baton resolves settings in this order.
+
+1. `--config FILE` for this session, if supplied.
+2. The registered desktop project’s YAML for the same resolved directory.
+3. A local file created by `baton init` under `~/.config/baton/cli/<folder-key>.yaml`.
+4. `~/.config/baton/default.yaml`, followed by the bundled default.
+
+`baton config` prints the resolved path. The default path can be absent while the embedded defaults are active. `baton init` preserves existing settings. Restart the CLI after editing a workflow.
+
+The app and CLI share settings and locks for the same directory. CLI conversations use a private temporary directory cleaned up on normal exit. The desktop does not track terminal jobs. Use separate Git worktrees for concurrent edits.

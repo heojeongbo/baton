@@ -1,4 +1,5 @@
 import { Handoff, type Prepare } from "./workspace";
+import { useCatalog } from "./catalog";
 import { scrollEdges } from "./scroll-edges";
 import { useEffect, useState } from "react";
 import {
@@ -23,7 +24,7 @@ import type {
   Change,
   GitRules,
 } from "./types";
-import { api, errorText, providerText, statusText } from "./bridge";
+import { api, errorText, statusText } from "./bridge";
 import { Modal, StatusIcon, Prose, Code, CopyButton } from "./ui";
 
 export type Panel = "activity" | "diff";
@@ -42,9 +43,13 @@ function Timer({ start, end }: { start: number; end: number }) {
   );
 }
 function Item({ item, children }: { item: Activity; children?: Activity[] }) {
+  const { names: providerText } = useCatalog();
   const [open, setOpen] = useState(false);
   return (
-    <div className={"activity " + (item.parent ? "child " : "") + item.status}>
+    <div
+      id={"activity-" + item.id}
+      className={"activity " + (item.parent ? "child " : "") + item.status}
+    >
       <button
         className="activityRow"
         onClick={() => setOpen(!open)}
@@ -73,8 +78,13 @@ function Item({ item, children }: { item: Activity; children?: Activity[] }) {
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
       <div className="meta">
-        {item.model || "기본 모델"} · {item.effort || "기본 강도"}
-        <span>{statusText[item.status]}</span>
+        {item.usage?.model || item.model || "기본 모델"} ·{" "}
+        {item.effort || "기본 강도"}
+        <span>
+          {children?.some((c) => c.status === "running")
+            ? "결과 대기"
+            : statusText[item.status]}
+        </span>
       </div>
       {children && children.length > 0 && (
         <div className="usage">
@@ -517,6 +527,7 @@ export function Inspector({
   config,
   workflow,
   edit,
+  usageOpen,
   prepare,
 }: {
   panel: Panel;
@@ -526,8 +537,10 @@ export function Inspector({
   config?: Config;
   workflow?: Workflow;
   edit: () => void;
+  usageOpen: () => void;
   prepare: Prepare;
 }) {
+  const { names: providerText } = useCatalog();
   const [handoff, setHandoff] = useState(false);
   const items = thread?.activities || [];
   const usage = items.filter((a) => a.usage);
@@ -535,6 +548,8 @@ export function Inspector({
     (n, a) => n + (a.usage?.input_tokens ?? 0) + (a.usage?.output_tokens ?? 0),
     0,
   );
+  const assistants = items.filter((a) => a.parent);
+  const runningSubs = assistants.filter((a) => a.status === "running");
   const roots = items.filter((a) => !a.parent);
   const upcoming =
     thread?.stages?.filter((name) => !roots.some((a) => a.name === name)) || [];
@@ -586,7 +601,7 @@ export function Inspector({
               <span>{thread ? statusText[thread.status] : "실행 계획"}</span>
               {items.length > 0 && (
                 <small>
-                  서브에이전트 {items.filter((a) => a.parent).length}
+                  서브에이전트 {runningSubs.length}/{assistants.length} 실행 중
                 </small>
               )}
               <div className="grow" />
@@ -596,16 +611,20 @@ export function Inspector({
             </div>
             {thread && config?.version === 1 && (
               <div className="timelineTools">
-                <span title="CLI가 보고한 입력과 출력 합계입니다. 제공자에 따라 캐시 집계 기준이 다를 수 있습니다.">
+                <button
+                  className="tokenLink"
+                  onClick={usageOpen}
+                  title="CLI가 보고한 입력과 출력 합계입니다. 제공자에 따라 캐시 집계 기준이 다를 수 있습니다."
+                >
                   {usage.length ? (
                     <>
                       <b>{tokens.toLocaleString()}</b> 토큰 · {usage.length}개
                       응답
                     </>
                   ) : (
-                    ""
+                    "사용량과 한도"
                   )}
-                </span>
+                </button>
                 <button onClick={() => setHandoff(true)}>작업 인계</button>
               </div>
             )}
@@ -620,6 +639,43 @@ export function Inspector({
             )}
             {thread ? (
               <>
+                {assistants.length > 0 && (
+                  <section className="subRoster" aria-label="서브에이전트 목록">
+                    {assistants.map((a) => (
+                      <button
+                        key={a.id}
+                        title={a.detail || a.report?.slice(0, 100)}
+                        onClick={() => {
+                          const target = document.getElementById(
+                            "activity-" + a.id,
+                          );
+                          const trigger =
+                            target?.querySelector<HTMLButtonElement>(
+                              ".activityRow",
+                            );
+                          if (
+                            trigger?.getAttribute("aria-expanded") === "false"
+                          )
+                            trigger.click();
+                          trigger?.focus({ preventScroll: true });
+                          target?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        <StatusIcon status={a.status} size={13} />
+                        <span>
+                          {a.agent} · {providerText[a.provider] || a.provider}
+                          <small>
+                            {a.name} ·{" "}
+                            {a.usage?.model || a.model || "기본 모델"} ·{" "}
+                            {a.effort || "기본 강도"}
+                          </small>
+                        </span>
+                        <small>{statusText[a.status]}</small>
+                        <ChevronRight size={13} />
+                      </button>
+                    ))}
+                  </section>
+                )}
                 {roots.map((item) => (
                   <Item
                     key={item.id}

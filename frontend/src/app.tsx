@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Type,
   PanelLeft,
   Plus,
   Folder,
@@ -40,6 +41,8 @@ import {
 import type { State, Project, Thread, Settings, Workflow } from "./types";
 import { api, snapshot, errorText, busy } from "./bridge";
 import { Worktree, Overview } from "./workspace";
+import { useAppearance } from "./appearance";
+import { CatalogRoot, UsageButton, UsageModal } from "./catalog";
 import { Feed } from "./feed";
 import { Modal, StatusIcon } from "./ui";
 import { Inspector, type Panel } from "./inspector";
@@ -170,12 +173,13 @@ function SidebarProject({
 }
 
 export function App() {
+  const appearance = useAppearance();
   const [state, setState] = useState<State>();
   const [view, setView] = useState(initialView);
   const [side, setSide] = useState(true);
   const [panel, setPanel] = useState<Panel>();
   const [modal, setModal] = useState<
-    "search" | "settings" | "defaults" | "help"
+    "search" | "settings" | "defaults" | "help" | "usage"
   >();
   const [tree, setTree] = useState<Project>();
   const [remove, setRemove] = useState<Project>();
@@ -375,6 +379,11 @@ export function App() {
         if (!document.querySelector("dialog[open]")) setPanel(undefined);
       }
       if (!e.metaKey || document.querySelector("dialog[open]")) return;
+      if (e.key.toLowerCase() === "u" && e.shiftKey) {
+        e.preventDefault();
+        setModal("usage");
+        return;
+      }
       if (e.key.toLowerCase() === "u") {
         e.preventDefault();
         setOverview(true);
@@ -467,8 +476,27 @@ export function App() {
       await add();
       return;
     }
-    if (draft.trim() === "/help") {
-      setModal("help");
+    if (
+      ["/usage", "/help", "/status", "/settings", "/font"].includes(
+        draft.trim(),
+      )
+    ) {
+      switch (draft.trim()) {
+        case "/usage":
+          setModal("usage");
+          break;
+        case "/status":
+          setOverview(true);
+          break;
+        case "/settings":
+          setModal("settings");
+          break;
+        case "/font":
+          appearance.open();
+          break;
+        default:
+          setModal("help");
+      }
       setDraft("");
       return;
     }
@@ -785,347 +813,372 @@ export function App() {
       </>
     );
   return (
-    <div
-      className={
-        "shell " + (side ? "" : "collapsed ") + (panel ? "withInspector" : "")
-      }
-    >
-      {menu && <div className="dismiss" onClick={() => setMenu(undefined)} />}
-      {side && (
-        <aside className="sidebar">
-          <div className="traffic drag">
-            <button
-              aria-label="사이드바 접기"
-              className="icon"
-              title="사이드바 접기  ⌘B"
-              onClick={() => setSide(false)}
-            >
-              <PanelLeft />
-            </button>
-          </div>
-          <nav>
-            <button onClick={() => go({ project: pid, thread: "" })}>
-              <SquarePen />새 대화<kbd>⌘N</kbd>
-            </button>
-            <button
-              onClick={() => {
-                setModal("search");
-                setQuery("");
-              }}
-            >
-              <Search />
-              대화 검색<kbd>⌘K</kbd>
-            </button>
-            <button onClick={() => setOverview(true)}>
-              <PanelsTopLeft />
-              실행 현황
-              {live.length > 0 && (
-                <small className="liveCount">{live.length}</small>
-              )}
-            </button>
-          </nav>
-          <div className="sectionTitle">
-            프로젝트
-            <button
-              className="icon mini"
-              aria-label="새 프로젝트"
-              title="프로젝트 추가"
-              onClick={() => void add()}
-            >
-              <Plus size={17} />
-            </button>
-          </div>
-          <div className="projects" ref={scrollEdges}>
-            {!state?.projects.length && (
-              <button className="addFolder" onClick={() => void add()}>
-                <FolderPlus size={17} />
-                프로젝트 추가
+    <CatalogRoot catalog={state?.catalog}>
+      <div
+        className={
+          "shell " + (side ? "" : "collapsed ") + (panel ? "withInspector" : "")
+        }
+      >
+        {menu && <div className="dismiss" onClick={() => setMenu(undefined)} />}
+        {side && (
+          <aside className="sidebar">
+            <div className="traffic drag">
+              <button
+                aria-label="사이드바 접기"
+                className="icon"
+                title="사이드바 접기  ⌘B"
+                onClick={() => setSide(false)}
+              >
+                <PanelLeft />
               </button>
-            )}
-            {state?.projects.map((p) => (
-              <SidebarProject
-                key={p.id}
-                project={p}
-                view={{ project: pid, thread: thread?.id || "" }}
-                threads={sorted(
-                  state.threads.filter((t) => t.project === p.id),
+            </div>
+            <nav>
+              <button onClick={() => go({ project: pid, thread: "" })}>
+                <SquarePen />새 대화<kbd>⌘N</kbd>
+              </button>
+              <button
+                onClick={() => {
+                  setModal("search");
+                  setQuery("");
+                }}
+              >
+                <Search />
+                대화 검색<kbd>⌘K</kbd>
+              </button>
+              <button onClick={() => setOverview(true)}>
+                <PanelsTopLeft />
+                실행 현황
+                {live.length > 0 && (
+                  <small className="liveCount">{live.length}</small>
                 )}
-                go={go}
-                remove={() => setRemove(p)}
-                create={() => setTree(p)}
-              />
-            ))}
-          </div>
-          <div className="sideFooter">
-            <button
-              className="identity"
-              title="사용 방법"
-              onClick={() => setModal("help")}
-            >
-              <img src={icon} alt="" />
-              <span>
-                <b className="wordmark">Baton</b>
-                <small>개인 워크스페이스</small>
-              </span>
-            </button>
-            <button
-              className="icon"
-              aria-label="새 프로젝트 기본 설정"
-              title="새 프로젝트 기본 설정"
-              onClick={() => setModal("defaults")}
-            >
-              <Settings2 />
-            </button>
-          </div>
-        </aside>
-      )}
-      <main>
-        <div className="top drag">
-          {(!side || panel) && (
-            <button
-              className={"icon " + (side ? "compactOpen" : "")}
-              aria-label="사이드바 열기"
-              title="사이드바 열기  ⌘B"
-              onClick={() => {
-                if (matchMedia("(max-width:1040px)").matches)
-                  setPanel(undefined);
-                setSide(true);
-              }}
-            >
-              <PanelLeft />
-            </button>
-          )}
-          <div className="heading">
-            <strong className={thread ? "" : "wordmark"} title={thread?.title}>
-              {thread?.title || "Baton"}
-            </strong>
-            {project?.branch && (
-              <small title={project.path}>
-                <GitBranch size={13} />
-                {project.branch}
-              </small>
-            )}
-          </div>
-          <div className="grow" />
-          {pid && (
-            <>
+              </button>
+            </nav>
+            <div className="sectionTitle">
+              프로젝트
               <button
-                className={
-                  "topButton " + (panel === "activity" ? "selected" : "")
-                }
-                title="단계별 진행 상황"
-                onClick={() => toggle("activity")}
+                className="icon mini"
+                aria-label="새 프로젝트"
+                title="프로젝트 추가"
+                onClick={() => void add()}
               >
-                <Pulse size={17} />
-                진행 상황
+                <Plus size={17} />
+              </button>
+            </div>
+            <div className="projects" ref={scrollEdges}>
+              {!state?.projects.length && (
+                <button className="addFolder" onClick={() => void add()}>
+                  <FolderPlus size={17} />
+                  프로젝트 추가
+                </button>
+              )}
+              {state?.projects.map((p) => (
+                <SidebarProject
+                  key={p.id}
+                  project={p}
+                  view={{ project: pid, thread: thread?.id || "" }}
+                  threads={sorted(
+                    state.threads.filter((t) => t.project === p.id),
+                  )}
+                  go={go}
+                  remove={() => setRemove(p)}
+                  create={() => setTree(p)}
+                />
+              ))}
+            </div>
+            <UsageButton open={() => setModal("usage")} />
+            <div className="sideFooter">
+              <button
+                className="identity"
+                title="사용 방법"
+                onClick={() => setModal("help")}
+              >
+                <img src={icon} alt="" />
+                <span>
+                  <b className="wordmark">Baton</b>
+                  <small>개인 워크스페이스</small>
+                </span>
               </button>
               <button
-                className={"topButton " + (panel === "diff" ? "selected" : "")}
-                title="파일별 변경 사항"
-                onClick={() => toggle("diff")}
+                aria-label="글꼴과 크기"
+                title="글꼴과 크기"
+                className="icon"
+                onClick={appearance.open}
               >
-                <GitCompareArrows size={17} />
-                변경 사항
+                <Type size={17} />
               </button>
-              <div className="divider" />
               <button
                 className="icon"
-                aria-label="설정"
-                title="프로젝트 설정"
-                onClick={() => setModal("settings")}
+                aria-label="새 프로젝트 기본 설정"
+                title="새 프로젝트 기본 설정"
+                onClick={() => setModal("defaults")}
               >
                 <Settings2 />
               </button>
-            </>
-          )}
-        </div>
-        {config && !config.version && (
-          <div className="warning">
-            YAML 설정이 올바르지 않습니다.{" "}
-            <button onClick={() => setModal("settings")}>설정 열기</button>
-          </div>
-        )}
-        {body}
-      </main>
-      {panel && project && (
-        <Inspector
-          key={key}
-          panel={panel}
-          setPanel={setPanel}
-          thread={thread}
-          project={project}
-          config={config}
-          workflow={chosen}
-          edit={() => setModal("settings")}
-          prepare={prepare}
-        />
-      )}
-      {modal === "defaults" && defaults && (
-        <Suspense
-          fallback={<div className="toast">기본 설정 불러오는 중…</div>}
-        >
-          <ConfigEditor
-            initial={defaults}
-            close={() => setModal(undefined)}
-            saved={() => setModal(undefined)}
-          />
-        </Suspense>
-      )}
-      {modal === "settings" && project && settings?.id === pid && (
-        <Suspense fallback={<div className="toast">설정 불러오는 중…</div>}>
-          <ConfigEditor
-            initial={settings.value}
-            project={project}
-            close={() => setModal(undefined)}
-            saved={() => {
-              setReload((v) => v + 1);
-              setModal(undefined);
-              setChoices({});
-            }}
-          />
-        </Suspense>
-      )}
-      {modal === "search" && (
-        <Modal title="대화 검색" close={() => setModal(undefined)}>
-          <div ref={scrollEdges} className="modalBody">
-            <input
-              autoFocus
-              className="search"
-              placeholder="프로젝트 또는 대화 내용 검색"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {sorted(state?.threads ?? [])
-              .filter(
-                (t) =>
-                  matches.has(t.id) ||
-                  [
-                    state?.projects.find((p) => p.id === t.project)?.name ?? "",
-                    t.title,
-                  ].some((s) => s.toLowerCase().includes(query.toLowerCase())),
-              )
-              .map((t) => (
-                <button
-                  className="result"
-                  key={t.id}
-                  onClick={() => go({ project: t.project, thread: t.id })}
-                >
-                  <MessageCircle size={16} />
-                  <span>{t.title}</span>
-                  <small>
-                    {state?.projects.find((p) => p.id === t.project)?.name}
-                  </small>
-                </button>
-              ))}
-            <div className="noResults">
-              {searching ? "검색 중…" : "일치하는 대화가 없습니다."}
             </div>
-          </div>
-        </Modal>
-      )}
-      {overview && state && (
-        <Overview state={state} close={() => setOverview(false)} open={go} />
-      )}
-      {tree && (
-        <Worktree
-          project={tree}
-          close={() => setTree(undefined)}
-          created={(id) => {
-            setTree(undefined);
-            void refresh().then(() => go({ project: id, thread: "" }));
-          }}
-        />
-      )}
-      {remove && (
-        <Modal title="프로젝트 제거" close={() => setRemove(undefined)}>
-          <div ref={scrollEdges} className="modalBody">
-            <p>
-              {remove.name} 프로젝트와 대화 기록을 목록에서 제거합니다. 작업
-              폴더와 YAML 파일은 유지됩니다.
-            </p>
-            <div className="buttons">
-              <button onClick={() => setRemove(undefined)}>취소</button>
+          </aside>
+        )}
+        <main>
+          <div className="top drag">
+            {(!side || panel) && (
               <button
-                className="danger"
-                onClick={async () => {
-                  try {
-                    await api().RemoveProject(remove.id);
-                    if (remove.id === pid) go(empty);
-                    await refresh();
-                  } catch (e) {
-                    setError(errorText(e));
-                  } finally {
-                    setRemove(undefined);
-                  }
+                className={"icon " + (side ? "compactOpen" : "")}
+                aria-label="사이드바 열기"
+                title="사이드바 열기  ⌘B"
+                onClick={() => {
+                  if (matchMedia("(max-width:1040px)").matches)
+                    setPanel(undefined);
+                  setSide(true);
                 }}
               >
-                제거
+                <PanelLeft />
               </button>
+            )}
+            <div className="heading">
+              <strong
+                className={thread ? "" : "wordmark"}
+                title={thread?.title}
+              >
+                {thread?.title || "Baton"}
+              </strong>
+              {project?.branch && (
+                <small title={project.path}>
+                  <GitBranch size={13} />
+                  {project.branch}
+                </small>
+              )}
             </div>
+            <div className="grow" />
+            {pid && (
+              <>
+                <button
+                  className={
+                    "topButton " + (panel === "activity" ? "selected" : "")
+                  }
+                  title="단계별 진행 상황"
+                  onClick={() => toggle("activity")}
+                >
+                  <Pulse size={17} />
+                  진행 상황
+                </button>
+                <button
+                  className={
+                    "topButton " + (panel === "diff" ? "selected" : "")
+                  }
+                  title="파일별 변경 사항"
+                  onClick={() => toggle("diff")}
+                >
+                  <GitCompareArrows size={17} />
+                  변경 사항
+                </button>
+                <div className="divider" />
+                <button
+                  className="icon"
+                  aria-label="설정"
+                  title="프로젝트 설정"
+                  onClick={() => setModal("settings")}
+                >
+                  <Settings2 />
+                </button>
+              </>
+            )}
           </div>
-        </Modal>
-      )}
-      {modal === "help" && (
-        <Modal title="Baton 사용 방법" close={() => setModal(undefined)}>
-          <div ref={scrollEdges} className="modalBody help">
-            <p>
-              왼쪽 아래 설정에서 새 프로젝트의 기본값을 정하세요. 오른쪽 위
-              설정은 선택한 프로젝트에만 적용됩니다.
-            </p>
-            <p>
-              메뉴 막대의 강아지를 누르면 실행 중인 단계와 보조 작업 수를
-              확인하거나 작업 알림을 켤 수 있습니다. 창을 닫아도 계속 실행되며
-              ⌘Q로 종료합니다.
-            </p>
-            <p>
-              신뢰하는 프로젝트 폴더를 추가하고 작업을 입력하세요. 개발은 파일을
-              변경할 수 있습니다. 질문은 읽기 전용입니다.
-            </p>
-            <p>
-              왼쪽 아래에서 새 프로젝트의 기본값을, 오른쪽 위에서 현재
-              프로젝트의 에이전트, 단계, Git 규칙을 바꿀 수 있습니다.
-            </p>
-            <p>
-              프로젝트 이름에 마우스를 올리고 브랜치 아이콘을 누르면 별도의 작업
-              트리를 만들 수 있습니다. 진행 상황의 작업 인계로 다음 대화를
-              준비하세요.
-            </p>
-            <p>
-              작업 중에 질문하면 현재 단계가 끝난 뒤 답합니다. 계속 버튼으로
-              다음 단계를 시작하세요. 중지해도 파일 변경은 유지됩니다.
-            </p>
-            <p>
-              각 CLI로 요청, 관련 파일, 이전 대화와 단계 결과가 전달될 수
-              있습니다. 민감한 정보는 입력하지 마세요.
-            </p>
-            <p>⌘N 새 대화　⌘K 검색　⌘U 실행 현황　⌘B 사이드바　⌘, 설정</p>
-            {state &&
-              Object.entries(state.providers).map(([key, ok]) => (
-                <p key={key}>
-                  <b>{key}</b>　{ok ? "CLI 설치됨" : "CLI를 찾을 수 없음"}
-                </p>
-              ))}
-            <small>{state?.config_dir}</small>
-          </div>
-        </Modal>
-      )}
-      {(error || state?.warning) && (
-        <div role="alert" className="toast">
-          {error || state?.warning}
-          <button
-            aria-label="다시 확인"
-            onClick={() => {
-              setError("");
-              void refresh();
-            }}
+          {config && !config.version && (
+            <div className="warning">
+              YAML 설정이 올바르지 않습니다.{" "}
+              <button onClick={() => setModal("settings")}>설정 열기</button>
+            </div>
+          )}
+          {body}
+        </main>
+        {panel && project && (
+          <Inspector
+            key={key}
+            panel={panel}
+            setPanel={setPanel}
+            thread={thread}
+            project={project}
+            config={config}
+            workflow={chosen}
+            edit={() => setModal("settings")}
+            usageOpen={() => setModal("usage")}
+            prepare={prepare}
+          />
+        )}
+        {appearance.dialog}
+        {modal === "usage" && (
+          <UsageModal thread={thread} close={() => setModal(undefined)} />
+        )}
+        {modal === "defaults" && defaults && (
+          <Suspense
+            fallback={<div className="toast">기본 설정 불러오는 중…</div>}
           >
-            <RefreshCw size={14} />
-          </button>
-          <button aria-label="알림 닫기" onClick={() => setError("")}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
-    </div>
+            <ConfigEditor
+              initial={defaults}
+              close={() => setModal(undefined)}
+              saved={() => setModal(undefined)}
+            />
+          </Suspense>
+        )}
+        {modal === "settings" && project && settings?.id === pid && (
+          <Suspense fallback={<div className="toast">설정 불러오는 중…</div>}>
+            <ConfigEditor
+              initial={settings.value}
+              project={project}
+              close={() => setModal(undefined)}
+              saved={() => {
+                setReload((v) => v + 1);
+                setModal(undefined);
+                setChoices({});
+              }}
+            />
+          </Suspense>
+        )}
+        {modal === "search" && (
+          <Modal title="대화 검색" close={() => setModal(undefined)}>
+            <div ref={scrollEdges} className="modalBody">
+              <input
+                autoFocus
+                className="search"
+                placeholder="프로젝트 또는 대화 내용 검색"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {sorted(state?.threads ?? [])
+                .filter(
+                  (t) =>
+                    matches.has(t.id) ||
+                    [
+                      state?.projects.find((p) => p.id === t.project)?.name ??
+                        "",
+                      t.title,
+                    ].some((s) =>
+                      s.toLowerCase().includes(query.toLowerCase()),
+                    ),
+                )
+                .map((t) => (
+                  <button
+                    className="result"
+                    key={t.id}
+                    onClick={() => go({ project: t.project, thread: t.id })}
+                  >
+                    <MessageCircle size={16} />
+                    <span>{t.title}</span>
+                    <small>
+                      {state?.projects.find((p) => p.id === t.project)?.name}
+                    </small>
+                  </button>
+                ))}
+              <div className="noResults">
+                {searching ? "검색 중…" : "일치하는 대화가 없습니다."}
+              </div>
+            </div>
+          </Modal>
+        )}
+        {overview && state && (
+          <Overview state={state} close={() => setOverview(false)} open={go} />
+        )}
+        {tree && (
+          <Worktree
+            project={tree}
+            close={() => setTree(undefined)}
+            created={(id) => {
+              setTree(undefined);
+              void refresh().then(() => go({ project: id, thread: "" }));
+            }}
+          />
+        )}
+        {remove && (
+          <Modal title="프로젝트 제거" close={() => setRemove(undefined)}>
+            <div ref={scrollEdges} className="modalBody">
+              <p>
+                {remove.name} 프로젝트와 대화 기록을 목록에서 제거합니다. 작업
+                폴더와 YAML 파일은 유지됩니다.
+              </p>
+              <div className="buttons">
+                <button onClick={() => setRemove(undefined)}>취소</button>
+                <button
+                  className="danger"
+                  onClick={async () => {
+                    try {
+                      await api().RemoveProject(remove.id);
+                      if (remove.id === pid) go(empty);
+                      await refresh();
+                    } catch (e) {
+                      setError(errorText(e));
+                    } finally {
+                      setRemove(undefined);
+                    }
+                  }}
+                >
+                  제거
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )}
+        {modal === "help" && (
+          <Modal title="Baton 사용 방법" close={() => setModal(undefined)}>
+            <div ref={scrollEdges} className="modalBody help">
+              <p>
+                왼쪽 아래 설정에서 새 프로젝트의 기본값을 정하세요. 오른쪽 위
+                설정은 선택한 프로젝트에만 적용됩니다.
+              </p>
+              <p>
+                메뉴 막대의 강아지를 누르면 실행 중인 단계와 보조 작업 수를
+                확인하거나 작업 알림을 켤 수 있습니다. 창을 닫아도 계속 실행되며
+                ⌘Q로 종료합니다.
+              </p>
+              <p>
+                신뢰하는 프로젝트 폴더를 추가하고 작업을 입력하세요. 개발은
+                파일을 변경할 수 있습니다. 질문은 읽기 전용입니다.
+              </p>
+              <p>
+                왼쪽 아래에서 새 프로젝트의 기본값을, 오른쪽 위에서 현재
+                프로젝트의 에이전트, 단계, Git 규칙을 바꿀 수 있습니다.
+              </p>
+              <p>
+                프로젝트 이름에 마우스를 올리고 브랜치 아이콘을 누르면 별도의
+                작업 트리를 만들 수 있습니다. 진행 상황의 작업 인계로 다음
+                대화를 준비하세요.
+              </p>
+              <p>
+                작업 중에 질문하면 현재 단계가 끝난 뒤 답합니다. 계속 버튼으로
+                다음 단계를 시작하세요. 중지해도 파일 변경은 유지됩니다.
+              </p>
+              <p>
+                각 CLI로 요청, 관련 파일, 이전 대화와 단계 결과가 전달될 수
+                있습니다. 민감한 정보는 입력하지 마세요.
+              </p>
+              <p>⌘⇧U 사용량과 한도 · /usage · /status · /font · /settings</p>
+              <p>⌘N 새 대화　⌘K 검색　⌘U 실행 현황　⌘B 사이드바　⌘, 설정</p>
+              {state &&
+                Object.entries(state.providers).map(([key, ok]) => (
+                  <p key={key}>
+                    <b>{key}</b>　{ok ? "CLI 설치됨" : "CLI를 찾을 수 없음"}
+                  </p>
+                ))}
+              <small>{state?.config_dir}</small>
+            </div>
+          </Modal>
+        )}
+        {(error || state?.warning) && (
+          <div role="alert" className="toast">
+            {error || state?.warning}
+            <button
+              aria-label="다시 확인"
+              onClick={() => {
+                setError("");
+                void refresh();
+              }}
+            >
+              <RefreshCw size={14} />
+            </button>
+            <button aria-label="알림 닫기" onClick={() => setError("")}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+    </CatalogRoot>
   );
 }

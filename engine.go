@@ -121,6 +121,13 @@ func (j *job) call(ctx context.Context, s Step, item *Activity, notes []string) 
 		return report{}, err
 	}
 	req := request{Agent: j.config.Agents[item.Agent], Dir: j.project.Path, Prompt: prompt, Write: s.Access == "write"}
+	req.Limit = func(limit limitWindow) {
+		if err := saveWindow(j.app.lockDir, item.Provider, limit); err != nil {
+			j.change(func() { item.Detail = "Could not save limit details" })
+		} else {
+			j.app.limitsChanged(item.Provider)
+		}
+	}
 	req.Usage = func(usage Usage) { j.change(func() { item.Usage = &usage }) }
 	out, err := j.app.execute(ctx, req, func(detail string) { j.change(func() { item.Detail = detail }) })
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

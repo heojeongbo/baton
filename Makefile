@@ -3,7 +3,7 @@ WAILS := $(HOME)/Library/Caches/Baton/bin/wails
 
 .DEFAULT_GOAL := build
 
-.PHONY: build dev check frontend tools cli
+.PHONY: build dev check frontend tools cli install install-cli
 
 cli:
 	@mkdir -p build/bin
@@ -23,6 +23,16 @@ build: tools frontend
 	# On case-insensitive volumes Wails packages and removes its temporary Baton binary.
 	$(MAKE) cli
 	build/bin/baton --help >/dev/null
+
+install-cli: cli
+	@mkdir -p "$(HOME)/.local/bin"
+	install -m 755 build/bin/baton "$(HOME)/.local/bin/baton"
+
+install: build
+	@mkdir -p "$(HOME)/Applications" "$(HOME)/.local/bin"
+	ditto build/bin/Baton.app "$(HOME)/Applications/Baton.app"
+	codesign --verify --strict "$(HOME)/Applications/Baton.app"
+	install -m 755 build/bin/baton "$(HOME)/.local/bin/baton"
 
 dev: tools
 	"$(WAILS)" dev

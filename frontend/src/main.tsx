@@ -5,6 +5,7 @@ import "./typography.css";
 import "./style.css";
 import "./edges.css";
 import "./workspace.css";
+import "./preferences.css";
 
 const root = document.getElementById("root");
 if (root)

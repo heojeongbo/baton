@@ -18,27 +18,28 @@ import (
 	"syscall"
 )
 
-const help = `Baton · Claude Code와 Codex 워크플로
+const help = `Baton · Local coding workflows
 
-  baton                             대화 시작
-  baton "요청"                       기본 워크플로 실행
-  baton plan "요청"                  계획만
-  baton review "범위"                변경 사항 검토
-  baton ask "질문"                   읽기 전용 질문
-  baton --workflow ID "요청"         사용자 정의 워크플로
-  baton --dry-run "요청"             모델 호출 없이 단계 확인
-  baton config                      현재 설정 경로 확인
-  baton init                        현재 폴더의 개인 설정 만들기
+  baton                          Start a conversation
+  baton "request"                Run the default workflow
+  baton plan "request"           Plan without editing
+  baton review "scope"           Review changes
+  baton ask "question"           Ask a read-only question
+  baton usage                    Check reported limits and reset times
+  baton models                   List known models and effort options
+  baton config                   Show the active YAML path
+  baton init                     Create personal settings for this folder
+  baton statusline               Read Claude Code status line JSON from stdin
 
-옵션은 요청 앞에 입력하세요.
-  --dir PATH      프로젝트 폴더 (기본값은 현재 폴더)
-  --config FILE   이번 실행에 사용할 YAML
-  --tmux          tmux에서 실행
-  --dry-run       모델을 호출하지 않고 배정과 경로 확인
+Place options before the request.
+  --workflow ID   Select a workflow
+  --dir PATH      Set the working folder
+  --config FILE   Override the YAML for this session
+  --tmux          Open a tmux session or window
+  --dry-run       Preview assignments without calling a model
 
-대화에서 /run, /plan, /review, /ask, /workflow ID, /help, /exit 사용
-작업 중 질문을 입력하면 단계가 끝난 뒤 답합니다.
- /pause  다음 단계 전 대기   /resume [지시]  승인하고 계속   /stop  실행 취소
+In chat, use /run, /plan, /review, /ask, /workflow ID, /usage, /models, /help or /exit.
+Questions wait for the current step. Use /pause, /resume [instructions] or /stop.
 `
 
 func main() {
@@ -57,11 +58,11 @@ func cliConfig(base, dir, explicit string) (Settings, error) {
 	var index struct{ Projects []Project }
 	data, err := os.ReadFile(filepath.Join(base, "state.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Settings{}, fmt.Errorf("프로젝트 목록 읽기: %w", err)
+		return Settings{}, fmt.Errorf("read project index: %w", err)
 	}
 	if err == nil {
 		if err = json.Unmarshal(data, &index); err != nil {
-			return Settings{}, fmt.Errorf("프로젝트 목록 해석: %w", err)
+			return Settings{}, fmt.Errorf("parse project index: %w", err)
 		}
 		for _, p := range index.Projects {
 			if p.Path == dir && identifier.MatchString(p.ID) {
@@ -103,7 +104,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	}
 	dir, err := filepath.EvalSymlinks(abs)
 	if err != nil || dir == "/" {
-		return errors.New("프로젝트 폴더 경로를 확인하세요")
+		return errors.New("Check the project folder")
 	}
 	if *tmux {
 		exe, err := os.Executable()
@@ -133,7 +134,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		cmd := exec.CommandContext(ctx, "tmux", arguments...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = input, out, out
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("tmux 실행: %w", err)
+			return fmt.Errorf("start tmux: %w", err)
 		}
 		return nil
 	}
@@ -142,6 +143,13 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		return err
 	}
 	base := filepath.Join(home, ".config", "baton")
+	switch opts.Arg(0) {
+	case "usage", "models":
+		printProviders(ctx, base, opts.Arg(0) == "models", out)
+		return nil
+	case "statusline":
+		return importStatusLine(base, input, out)
+	}
 	cfg, err := cliConfig(base, dir, *config)
 	if err != nil {
 		return err
@@ -156,7 +164,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	}
 	if opts.Arg(0) == "init" {
 		if *config != "" {
-			return errors.New("init은 --config 없이 사용하세요")
+			return errors.New("Use init without --config")
 		}
 		if cfg.Path != filepath.Join(base, "default.yaml") {
 			fmt.Fprintln(out, cfg.Path)
@@ -194,7 +202,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	}
 	fmt.Fprintln(out, "Baton ·", dir)
 	if *dry {
-		fmt.Fprintln(out, "설정 ·", cfg.Path)
+		fmt.Fprintln(out, "Settings ·", cfg.Path)
 		if _, err := cfg.Config.Git.markdown(dir); err != nil {
 			return err
 		}
@@ -203,7 +211,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 		}
 		show := func(step Step) {
 			a := cfg.Config.Agents[step.Agent]
-			fmt.Fprintln(out, step.Name, "·", a.Provider, a.Model, a.Effort, "· 보조", step.Assistants, "· 승인", step.Approval)
+			fmt.Fprintln(out, step.Name, "·", a.Provider, a.Model, a.Effort, "· subagents", step.Assistants, "· approval", step.Approval)
 		}
 		for _, s := range w.Steps {
 			show(s)
@@ -255,7 +263,7 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 	cmd := strings.Join(args, " ")
 	once := len(args) > 0
 	if !once {
-		fmt.Fprintln(out, "/help 로 사용 방법을 확인하세요. 현재 모드 ·", w.Name)
+		fmt.Fprintln(out, "Type /help for commands. Mode ·", w.Name)
 	}
 	var id string
 	for {
@@ -280,13 +288,16 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			case "/help", "help", "?":
 				fmt.Fprint(out, help)
 				continue
+			case "/usage", "/models":
+				printProviders(ctx, base, action == "/models", out)
+				continue
 			case "/workflow":
 				if _, err := cfg.Config.workflow(rest); err != nil {
 					fmt.Fprintln(out, err)
 					continue
 				}
 				*flow = rest
-				fmt.Fprintln(out, "현재 모드 ·", rest)
+				fmt.Fprintln(out, "Mode ·", rest)
 				continue
 			case "/ask":
 				mode = "chat"
@@ -300,11 +311,11 @@ func cli(ctx context.Context, args []string, input io.Reader, out io.Writer) err
 			}
 		}
 		if mode == "review" && cmd == "" {
-			cmd = "현재 변경 사항을 리뷰해줘."
+			cmd = "Review the current changes."
 		}
 		if cmd == "" {
 			if once {
-				return errors.New("요청을 입력하세요")
+				return errors.New("Enter a request")
 			}
 			continue
 		}
@@ -347,7 +358,7 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 				seen[act.ID] = true
 			}
 			if act.Usage != nil && !seen[act.ID+"/usage"] {
-				events = append(events, fmt.Sprintf("  %s · 입력 %d · 출력 %d 토큰", act.Agent, act.Usage.Input, act.Usage.Output))
+				events = append(events, fmt.Sprintf("  %s · %d input · %d output tokens", act.Agent, act.Usage.Input, act.Usage.Output))
 				seen[act.ID+"/usage"] = true
 			}
 			if act.Parent == "" && act.Report != "" && !seen[act.ID+"/report"] {
@@ -366,16 +377,16 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 			if status != "completed" {
 				return errors.New(terminalText(reason))
 			}
-			fmt.Fprintln(out, "완료")
+			fmt.Fprintln(out, "Completed")
 			return nil
 		}
 		if status == "paused" {
 			if last != "paused" {
-				fmt.Fprintln(out, terminalText(reason), "/resume 으로 계속")
+				fmt.Fprintln(out, terminalText(reason), "Type /resume to continue")
 			}
 			if *lines == nil {
 				a.Control(id, "stop", "")
-				return errors.New("승인 입력이 없어 중지했습니다")
+				return errors.New("Stopped because approval input is unavailable")
 			}
 		}
 		last = status
@@ -397,6 +408,9 @@ func monitor(ctx context.Context, a *App, id string, lines *chan string, changed
 			switch action {
 			case "/help":
 				fmt.Fprint(out, help)
+				continue
+			case "/usage", "/models":
+				printProviders(ctx, a.lockDir, action == "/models", out)
 				continue
 			case "/stop", "/pause", "/resume", "/ask":
 				kind = action[1:]

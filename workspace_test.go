@@ -13,7 +13,7 @@ func TestDefaultsAndRulesSnapshot(t *testing.T) {
 	var dir string
 	calls := make(chan string, 10)
 	a, first := testApp(t, func(ctx context.Context, r request, _ func(string)) (report, error) {
-		if !strings.Contains(r.Prompt, "BranchGuide") || !strings.Contains(r.Prompt, "## 커밋") || strings.Contains(r.Prompt, "fakevalue") {
+		if !strings.Contains(r.Prompt, "BranchGuide") || !strings.Contains(r.Prompt, "## Commits") || strings.Contains(r.Prompt, "fakevalue") {
 			t.Error("expected combined redacted Markdown")
 		}
 		if strings.Contains(r.Prompt, `"role":"planner"`) {

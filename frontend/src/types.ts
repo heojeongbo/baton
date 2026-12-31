@@ -1,4 +1,24 @@
-export type Provider = "claude" | "codex";
+export type Provider = string;
+export type ProviderInfo = {
+  name: string;
+  levels: string[];
+  statusLine?: boolean;
+  models?: string[];
+};
+export type LimitWindow = {
+  scope: string;
+  label: string;
+  remaining: number;
+  observed: number;
+  reset: number;
+  source: string;
+};
+export type ProviderStatus = {
+  reason?: string;
+  windows?: LimitWindow[];
+  models?: { id: string; default?: boolean; levels?: string[] }[];
+  note?: string;
+};
 export type Agent = {
   provider: Provider;
   model?: string;
@@ -59,7 +79,7 @@ export type Status =
   | "waiting"
   | "stopping";
 export type Activity = {
-  usage?: { input_tokens: number; output_tokens: number };
+  usage?: { input_tokens: number; output_tokens: number; model?: string };
   id: string;
   step: string;
   name: string;
@@ -98,6 +118,7 @@ export type State = {
   projects: Project[];
   threads: Thread[];
   providers: Record<Provider, boolean>;
+  catalog: Record<Provider, ProviderInfo>;
   config_dir: string;
   warning?: string;
 };

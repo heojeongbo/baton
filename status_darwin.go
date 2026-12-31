@@ -26,6 +26,7 @@ func installDesktop(a *App) {
 		defer C.free(unsafe.Pointer(data))
 		C.batonRender(data)
 	})
+	a.limitsChanged = func(id string) { runtime.EventsEmit(a.ctx, "baton:limits", id) }
 	a.notify = func() { publish(); runtime.EventsEmit(a.ctx, "baton:changed") }
 	a.alert = func(project, thread, status string) {
 		p, t, s := C.CString(project), C.CString(thread), C.CString(status)

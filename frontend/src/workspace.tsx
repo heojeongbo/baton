@@ -1,7 +1,8 @@
+import { useCatalog } from "./catalog";
 import { useEffect, useState } from "react";
 import { ChevronRight, GitBranch, ArrowUpRight } from "lucide-react";
 import type { Project, Thread, State, Config } from "./types";
-import { api, busy, errorText, providerText, statusText } from "./bridge";
+import { api, busy, errorText, statusText } from "./bridge";
 import { Modal, CopyButton, StatusIcon } from "./ui";
 import { scrollEdges } from "./scroll-edges";
 
@@ -96,6 +97,7 @@ export function Overview({
   close: () => void;
   open: (v: { project: string; thread: string }) => void;
 }) {
+  const { names: providerText } = useCatalog();
   const [filter, setFilter] = useState("");
   const projects = new Map(state.projects.map((p) => [p.id, p]));
   const threads = [...state.threads]
@@ -105,7 +107,12 @@ export function Overview({
         t.title,
         projects.get(t.project)?.name,
         projects.get(t.project)?.branch,
-        ...t.activities.map((a) => a.agent),
+        ...t.activities.flatMap((a) => [
+          a.agent,
+          providerText[a.provider],
+          a.model,
+          a.name,
+        ]),
       ]
         .join(" ")
         .toLowerCase()
@@ -232,6 +239,7 @@ export function Handoff({
   close: () => void;
   prepare: Prepare;
 }) {
+  const { names: providerText } = useCatalog();
   const [flow, setFlow] = useState(
     config.workflows.find((w) => w.id === "review")?.id || "chat",
   );
